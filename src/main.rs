@@ -962,6 +962,19 @@ fn main()
             std::process::exit(-1);
         });
 
+        // A key file holds the private key followed by its public key, but nothing so far has checked that they belong
+        // together.  If they do not, then the signatures made would not be valid, and worse, signing the same message
+        // with different public keys can reveal the private key.
+        let derived_public_key = ed25519_dalek::PublicKey::from(&dalek_keypair.secret);
+
+        if derived_public_key.to_bytes() != dalek_keypair.public.to_bytes() {
+            eprintln!(
+                "\nERROR: Invalid private key file {}: its public key does not match its private key\n",
+                key_file
+            );
+            std::process::exit(-1);
+        }
+
         let public_key = public_key_string(&dalek_keypair);
 
         if keys.insert(public_key.clone(), dalek_keypair).is_none() {
