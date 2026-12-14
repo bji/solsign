@@ -37,28 +37,9 @@ Next, clone the solsign source:
 
 `git clone https://github.com/bji/solsign.git`
 
-Finally, build it:
+Finally, build and install it:
 
-`cargo build --manifest-path solsign/Cargo.toml --release`
-
-You will find the solsign binary at `solsign/target/release/solsign`.
-
-**Prebuilt Binaries**
-
-It is not recommended that you install a pre-built binary since you cannot be certain of the authenticity of the
-binary.  However, if you're willing to take the chance, here are binaries prebuilt by the author:
-
-***Linux***
-
-[https://github.com/bji/solsign/blob/master/prebuilt/linux/solsign?raw=true](https://github.com/bji/solsign/blob/master/prebuilt/linux/solsign?raw=true)
-
-Save this file and then use `chmod +x solsign` to make it executable.
-
-***Mac OS X***
-
-[https://github.com/bji/solsign/blob/master/prebuilt/osx/solsign?raw=true](https://github.com/bji/solsign/blob/master/prebuilt/osx/solsign?raw=true)
-
-Save this file and then use `chmod +x solsign` to make it executable.
+`cargo install --path .`
 
 
 # Using solsign #
@@ -94,6 +75,8 @@ user's keys.  The intruder will not know the challenge password that was entered
 transactions.
 
 solsign then enters a loop in which it reads Base64 encoded transactions from standard input, signs them, and prints results to standard output.  It stops after a single transaction if the `--no-prompt` command line argument was given, otherwise loops continuing to wait for and process transactions until standard input ends.
+
+A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.
 
 When a transaction is input, solsign signs it with whatever matching keys it has, and then if the transaction is completely signed, outputs:
 
