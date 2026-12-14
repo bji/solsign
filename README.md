@@ -82,6 +82,8 @@ When a transaction is input, solsign displays everything that it holds: its fee 
 
 **Important:** solsign does not ask whether to sign the transaction.  Verify the contents that it displays, and use the resulting signature or signed transaction only if the transaction is acceptable to you.
 
+Any signatures that the transaction already has are verified.  An invalid one, such as a signature made before the transaction was changed, is removed, and reported in the list of signers.  It is replaced if solsign has the key; otherwise, that signer must sign again.
+
 solsign then signs the transaction with whatever matching keys it has, and then if the transaction is completely signed, outputs:
 
 `Transaction is complete:`

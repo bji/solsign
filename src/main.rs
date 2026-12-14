@@ -87,7 +87,9 @@ struct PubkeyWithSignature
 {
     pub pubkey : Pubkey,
 
-    pub signature : Option<ed25519_dalek::Signature>
+    // The bytes of the signature, which are not necessarily those of a valid one until remove_invalid_signatures has
+    // been called
+    pub signature : Option<[u8; 64]>
 }
 
 struct Transaction
@@ -215,12 +217,14 @@ impl Transaction
 {
     // Writes to stderr everything that the transaction holds, for the user to examine before using its signature.
     // Nothing is interpreted: the data of each instruction is shown as hexadecimal bytes.  keys are the keys available
-    // to sign with, by base-58 encoded public key.
+    // to sign with, by base-58 encoded public key.  removed are the addresses whose signatures were removed by
+    // remove_invalid_signatures, which must be called first.
     //
     // This is written to stderr so that what is written to stdout remains just the results.
     pub fn display(
         &self,
-        keys : &HashMap<String, ed25519_dalek::Keypair>
+        keys : &HashMap<String, ed25519_dalek::Keypair>,
+        removed : &[Pubkey]
     )
     {
         eprintln!("\n  Transaction:\n");
@@ -233,7 +237,7 @@ impl Transaction
         eprintln!("\n    Signers:");
         for s in self.signed_read_write_addresses.iter().chain(&self.signed_read_only_addresses) {
             let status = if s.signature.is_some() {
-                "signature already present, not verified"
+                "already signed, signature is valid"
             }
             else if keys.contains_key(&s.pubkey.to_string()) {
                 "to be signed now"
@@ -241,7 +245,8 @@ impl Transaction
             else {
                 "key not available"
             };
-            eprintln!("      {} ({})", s.pubkey, status);
+            let problem = if removed.contains(&s.pubkey) { "INVALID signature removed, " } else { "" };
+            eprintln!("      {} ({}{})", s.pubkey, problem, status);
         }
 
         for (i, instruction) in self.instructions.iter().enumerate() {
@@ -300,7 +305,7 @@ impl Transaction
             )));
         }
 
-        let mut signatures = Vec::<Option<ed25519_dalek::Signature>>::new();
+        let mut signatures = Vec::<Option<[u8; 64]>>::new();
 
         let mut buf = [0_u8; 64];
 
@@ -310,7 +315,7 @@ impl Transaction
                 None
             }
             else {
-                Some(ed25519_dalek::Signature::from_bytes(&buf).map_err(|e| format!("{}", e))?)
+                Some(buf)
             });
         }
 
@@ -559,6 +564,34 @@ impl Transaction
         v.into_iter()
     }
 
+    // Removes every signature that is not a valid signature of message, which must be the message bytes of this
+    // transaction, by the address that it is for; so each such address needs to sign again.  Returns the addresses
+    // whose signatures were removed.
+    //
+    // Signatures are checked as strictly as the Solana runtime checks them.
+    pub fn remove_invalid_signatures(
+        &mut self,
+        message : &[u8]
+    ) -> Vec<Pubkey>
+    {
+        let mut removed = vec![];
+
+        for s in self.signed_read_write_addresses.iter_mut().chain(self.signed_read_only_addresses.iter_mut()) {
+            if let Some(signature) = s.signature {
+                let valid = ed25519_dalek::PublicKey::from_bytes(&s.pubkey.0)
+                    .and_then(|p| p.verify_strict(message, &ed25519_dalek::Signature::from_bytes(&signature)?))
+                    .is_ok();
+
+                if !valid {
+                    s.signature = None;
+                    removed.push(s.pubkey.clone());
+                }
+            }
+        }
+
+        removed
+    }
+
     pub fn sign(
         &mut self,
         pubkey : &Pubkey,
@@ -567,13 +600,13 @@ impl Transaction
     {
         for i in 0..self.signed_read_write_addresses.len() {
             if self.signed_read_write_addresses[i].pubkey == *pubkey {
-                self.signed_read_write_addresses[i].signature = Some(signature);
+                self.signed_read_write_addresses[i].signature = Some(signature.to_bytes());
             }
         }
 
         for i in 0..self.signed_read_only_addresses.len() {
             if self.signed_read_only_addresses[i].pubkey == *pubkey {
-                self.signed_read_only_addresses[i].signature = Some(signature);
+                self.signed_read_only_addresses[i].signature = Some(signature.to_bytes());
             }
         }
 
@@ -624,7 +657,7 @@ impl Transaction
     }
 
     fn decode_signature_from_header(
-        signatures : impl IntoIterator<Item = Option<ed25519_dalek::Signature>>,
+        signatures : impl IntoIterator<Item = Option<[u8; 64]>>,
         r : &mut dyn std::io::Read
     ) -> Result<PubkeyWithSignature, Option<String>>
     {
@@ -755,11 +788,11 @@ impl Transaction
     }
 
     fn encode_signature(
-        signature : Option<ed25519_dalek::Signature>,
+        signature : Option<[u8; 64]>,
         w : &mut dyn std::io::Write
     ) -> Result<(), String>
     {
-        Self::write(w, signature.map(|s| s.to_bytes()).unwrap_or(EMPTY_SIGNATURE_BYTES).as_slice())
+        Self::write(w, signature.unwrap_or(EMPTY_SIGNATURE_BYTES).as_slice())
     }
 
     fn read(
@@ -1048,9 +1081,14 @@ fn main()
                                 std::process::exit(-1);
                             });
 
+                            // Signatures already in the transaction cannot be trusted: for example, the transaction
+                            // may have been changed since it was signed.  Remove any that are not valid, so that they
+                            // are either replaced below, or listed as still needed.
+                            let removed = decoded_tx.remove_invalid_signatures(&message);
+
                             // Show the user what is being signed.  It is signed without asking, so it is up to the user
                             // to examine it before using the result.
-                            decoded_tx.display(&keys);
+                            decoded_tx.display(&keys, &removed);
 
                             eprintln!("\n  IMPORTANT: Verify the transaction contents shown above.  Use the signature");
                             eprintln!("  or signed transaction below only if the transaction is acceptable to you.");
@@ -1110,7 +1148,7 @@ fn main()
                                             print_base64(&encoded_tx);
                                             println!(
                                                 "\n  Signature:\n\n   {}",
-                                                bs58::encode(signature.to_bytes()).into_string()
+                                                bs58::encode(signature).into_string()
                                             );
                                         }
                                     }
