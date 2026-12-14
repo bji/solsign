@@ -94,8 +94,16 @@ struct PubkeyWithSignature
     pub signature : Option<[u8; 64]>
 }
 
+// A decoded transaction, either a legacy one or a version 0 one.  Only the signatures can be changed: the rest is for
+// display, and what is signed and encoded is always message, which holds the original bytes.
 struct Transaction
 {
+    // None for a legacy transaction
+    pub version : Option<u8>,
+
+    // The message, which is everything but the signatures, exactly as it was input.  This is what is signed.
+    pub message : Vec<u8>,
+
     pub signed_read_write_addresses : Vec<PubkeyWithSignature>,
 
     pub signed_read_only_addresses : Vec<PubkeyWithSignature>,
@@ -106,17 +114,51 @@ struct Transaction
 
     pub recent_blockhash : Option<Sha256Digest>,
 
-    pub instructions : Vec<Instruction>
+    pub instructions : Vec<Instruction>,
+
+    // Always empty for a legacy transaction
+    pub address_table_lookups : Vec<AddressTableLookup>
 }
 
 struct Instruction
 {
     pub program_address : Address,
 
-    // (address, is_signed, is_read_write)
-    pub addresses : Vec<(Address, bool, bool)>,
+    pub accounts : Vec<InstructionAccount>,
 
     pub data : Vec<u8>
+}
+
+#[derive(Clone)]
+struct InstructionAccount
+{
+    pub address : AccountAddress,
+
+    pub is_signed : bool,
+
+    pub is_read_write : bool
+}
+
+// The address of an account used by an instruction
+#[derive(Clone)]
+enum AccountAddress
+{
+    // The address is in the transaction itself
+    Known(Address),
+
+    // The address is the one at the given index of the on-chain address lookup table at the given address.  It cannot
+    // be known without asking the network.
+    Lookup(Address, u8)
+}
+
+// The entries of an on-chain address lookup table which a version 0 transaction uses
+struct AddressTableLookup
+{
+    pub table_address : Address,
+
+    pub read_write_indexes : Vec<u8>,
+
+    pub read_only_indexes : Vec<u8>
 }
 
 const EMPTY_RECENT_BLOCKHASH : Sha256Digest = Sha256Digest([0_u8; 32]);
@@ -252,6 +294,10 @@ impl Transaction
     )
     {
         eprintln!("\n  Transaction:\n");
+        eprintln!("    Version:          {}", match self.version {
+            Some(version) => version.to_string(),
+            None => "Legacy".to_string()
+        });
         eprintln!("    Fee payer:        {}", self.signed_read_write_addresses[0].pubkey);
         eprintln!("    Recent blockhash: {}", match &self.recent_blockhash {
             Some(blockhash) => bs58::encode(blockhash.0).into_string(),
@@ -277,14 +323,14 @@ impl Transaction
             eprintln!("\n    Instruction {} of {}:", i + 1, self.instructions.len());
             eprintln!("      Program: {}", instruction.program_address);
 
-            eprintln!("      Accounts: {}", instruction.addresses.len());
-            for (j, (address, is_signed, is_read_write)) in instruction.addresses.iter().enumerate() {
+            eprintln!("      Accounts: {}", instruction.accounts.len());
+            for (j, account) in instruction.accounts.iter().enumerate() {
                 eprintln!(
                     "        {}. {} ({}{})",
                     j + 1,
-                    address,
-                    if *is_read_write { "writable" } else { "read only" },
-                    if *is_signed { ", signer" } else { "" }
+                    account.address,
+                    if account.is_read_write { "writable" } else { "read only" },
+                    if account.is_signed { ", signer" } else { "" }
                 );
             }
 
@@ -305,7 +351,7 @@ impl Transaction
                 !self
                     .instructions
                     .iter()
-                    .any(|i| (i.program_address == **a) || i.addresses.iter().any(|(address, _, _)| address == *a))
+                    .any(|i| (i.program_address == **a) || i.accounts.iter().any(|account| account.address.is(a)))
             })
             .collect();
 
@@ -315,9 +361,33 @@ impl Transaction
                 eprintln!("      {}", address);
             }
         }
+
+        if self.address_table_lookups.len() > 0 {
+            let list = |indexes : &[u8]| {
+                if indexes.len() == 0 {
+                    "None".to_string()
+                }
+                else {
+                    indexes.iter().map(|i| i.to_string()).collect::<Vec<String>>().join(", ")
+                }
+            };
+
+            eprintln!("\n    Address lookup tables used:");
+            for lookup in &self.address_table_lookups {
+                eprintln!("      {}", lookup.table_address);
+                eprintln!("        Writable entries:  {}", list(&lookup.read_write_indexes));
+                eprintln!("        Read only entries: {}", list(&lookup.read_only_indexes));
+            }
+
+            eprintln!("\n  WARNING: this transaction uses accounts whose addresses are not in the transaction,");
+            eprintln!("  but in the on-chain lookup tables above.  solsign works off-line, so it cannot show");
+            eprintln!("  these addresses.  Look them up by other means before accepting the transaction.");
+        }
     }
 
-    pub fn decode(r : &mut dyn std::io::Read) -> Result<Self, Option<String>>
+    // Decodes a transaction from the beginning of r, advancing r past it.  Returns Err(None) if r ends before the
+    // transaction does, and Err(Some(reason)) if r does not hold a transaction, no matter what might follow it.
+    pub fn decode(r : &mut &[u8]) -> Result<Self, Option<String>>
     {
         let signatures_count = Self::decode_compact_u16(r)?;
 
@@ -343,16 +413,30 @@ impl Transaction
             });
         }
 
-        Self::read(r, &mut buf[0..3])?;
+        // Everything from here on is the message
+        let message_start : &[u8] = *r;
 
-        // A legacy transaction's message begins with its count of signed addresses, which is always less than 128.  Any
-        // other version of transaction has the high bit set here, with the version number in the remaining bits.
-        if (buf[0] & 0x80) == 0x80 {
-            return Err(Some(format!(
-                "Version {} transactions are not supported, only legacy transactions",
-                buf[0] & !0x80
-            )));
+        Self::read(r, &mut buf[0..1])?;
+
+        // A legacy transaction's message begins with its count of signed addresses, which is always less than 128.
+        // Any other version of transaction has an extra byte before that, which has the high bit set, and the version
+        // number in the remaining bits.
+        let version = if (buf[0] & 0x80) == 0x80 {
+            let version = buf[0] & !0x80;
+            if version != 0 {
+                return Err(Some(format!(
+                    "Version {} transactions are not supported, only legacy and version 0 transactions",
+                    version
+                )));
+            }
+            Self::read(r, &mut buf[0..1])?;
+            Some(version)
         }
+        else {
+            None
+        };
+
+        Self::read(r, &mut buf[1..3])?;
 
         let total_signed_address_count = buf[0] as u16;
 
@@ -404,12 +488,15 @@ impl Transaction
         let unsigned_read_write_address_count = actual_address_count - minimum_address_count;
 
         let mut ret = Transaction {
+            version,
+            message : vec![],
             signed_read_write_addresses : vec![],
             signed_read_only_addresses : vec![],
             unsigned_read_write_addresses : vec![],
             unsigned_read_only_addresses : vec![],
             recent_blockhash : None,
-            instructions : vec![]
+            instructions : vec![],
+            address_table_lookups : vec![]
         };
 
         let mut signatures_iter = signatures.into_iter();
@@ -434,13 +521,14 @@ impl Transaction
 
         let instruction_count = Self::decode_compact_u16(r)?;
 
+        // The program index, account indexes, and data of each instruction.  The indexes cannot be resolved until the
+        // address table lookups, which come after the instructions, have been read.
+        let mut raw_instructions = Vec::<(u8, Vec<u8>, Vec<u8>)>::new();
+
         for i in 0..instruction_count {
-            let i = i as usize;
             Self::read(r, &mut buf[0..1])?;
 
-            let program_address = ret
-                .find_address_at_index(buf[0])
-                .ok_or(format!("Invalid program id index {} for instruction {}", buf[0], i))?;
+            let program_index = buf[0];
 
             let addresses_count = Self::decode_compact_u16(r)?;
 
@@ -451,15 +539,9 @@ impl Transaction
                 )));
             }
 
-            let mut addresses = Vec::<(Address, bool, bool)>::new();
+            let mut account_indexes = vec![0_u8; addresses_count as usize];
 
-            for _ in 0..addresses_count {
-                Self::read(r, &mut buf[0..1])?;
-                addresses.push(
-                    ret.find_address_at_index(buf[0])
-                        .ok_or(format!("Invalid address index {} referenced from instruction {}", buf[0], i))?
-                );
-            }
+            Self::read(r, &mut account_indexes)?;
 
             let data_count = Self::decode_compact_u16(r)?;
 
@@ -474,96 +556,42 @@ impl Transaction
 
             Self::read(r, &mut data)?;
 
-            ret.instructions.push(Instruction { program_address : program_address.0, addresses, data });
+            raw_instructions.push((program_index, account_indexes, data));
         }
+
+        if version.is_some() {
+            for _ in 0..Self::decode_compact_u16(r)? {
+                ret.address_table_lookups.push(AddressTableLookup {
+                    table_address : Self::decode_address(r)?,
+                    read_write_indexes : Self::decode_indexes(r)?,
+                    read_only_indexes : Self::decode_indexes(r)?
+                });
+            }
+        }
+
+        for (i, (program_index, account_indexes, data)) in raw_instructions.into_iter().enumerate() {
+            // Programs cannot be looked up in tables; their addresses must be in the transaction itself
+            let program_address = match ret.find_account_at_index(program_index) {
+                Some(InstructionAccount { address : AccountAddress::Known(address), .. }) => address,
+                _ => return Err(Some(format!("Invalid program id index {} for instruction {}", program_index, i)))
+            };
+
+            let mut accounts = Vec::<InstructionAccount>::new();
+
+            for index in account_indexes {
+                accounts.push(
+                    ret.find_account_at_index(index)
+                        .ok_or(format!("Invalid address index {} referenced from instruction {}", index, i))?
+                );
+            }
+
+            ret.instructions.push(Instruction { program_address, accounts, data });
+        }
+
+        // The message is everything that was read since its start
+        ret.message = message_start[..(message_start.len() - r.len())].to_vec();
 
         Ok(ret)
-    }
-
-    // Return the message bytes of the transaction.
-    pub fn message(
-        &self,
-        w : &mut dyn std::io::Write
-    ) -> Result<(), String>
-    {
-        u8::try_from(self.signed_read_write_addresses.len() + self.signed_read_only_addresses.len())
-            .or(Err("Too many signed addresses".to_string()))
-            .and_then(|u| Self::write(w, &[u]))?;
-
-        u8::try_from(self.signed_read_only_addresses.len())
-            .or(Err("Too many read only addresses".to_string()))
-            .and_then(|u| Self::write(w, &[u]))?;
-
-        Self::write(w, &[self.unsigned_read_only_addresses.len() as u8])?;
-
-        let recent_blockhash = self.recent_blockhash.as_ref().unwrap_or(&EMPTY_RECENT_BLOCKHASH);
-
-        if self.instructions.len() > (u16::MAX as usize) {
-            return Err("Too many instructions".to_string());
-        }
-
-        // compact-array of account addresses
-        Self::encode_compact_u16(
-            (self.signed_read_write_addresses.len() +
-                self.signed_read_only_addresses.len() +
-                self.unsigned_read_write_addresses.len() +
-                self.unsigned_read_only_addresses.len()) as u16,
-            w
-        )?;
-
-        for a in self
-            .signed_read_write_addresses
-            .iter()
-            .chain(self.signed_read_only_addresses.iter())
-            .map(|s| &s.pubkey.0)
-            .chain(
-                self.unsigned_read_write_addresses.iter().chain(self.unsigned_read_only_addresses.iter()).map(|a| &a.0)
-            )
-        {
-            Self::write(w, a)?;
-        }
-
-        // recent blockhash
-        Self::write(w, &recent_blockhash.0)?;
-
-        // instructions
-        Self::encode_compact_u16(self.instructions.len() as u16, w)?;
-
-        for instruction in &self.instructions {
-            // instruction program_id index
-            Self::write(
-                w,
-                std::slice::from_ref(&self.find_address_index(&instruction.program_address).ok_or(format!(
-                    "Invalid Transaction - program address {} not in address list",
-                    instruction.program_address
-                ))?)
-            )?;
-
-            // instruction address indices
-            Self::encode_compact_u16(instruction.addresses.len() as u16, w)?;
-            for a in &instruction.addresses {
-                Self::write(
-                    w,
-                    std::slice::from_ref(
-                        &self
-                            .find_address_index(&a.0)
-                            .ok_or(format!("Invalid Transaction - address {} is not in address list", a.0))?
-                    )
-                )?;
-            }
-
-            // instruction data
-            let data_len = instruction.data.len();
-            if data_len > (MAXIMUM_INSTRUCTION_DATA_COUNT as usize) {
-                return Err(format!(
-                    "Instruction data len too long: {} > {}",
-                    data_len, MAXIMUM_INSTRUCTION_DATA_COUNT
-                ));
-            }
-            Self::encode_compact_u16(data_len as u16, w)?;
-            Self::write(w, instruction.data.as_slice())?;
-        }
-        Ok(())
     }
 
     // Iterates over addresses that still need to provide a signature
@@ -597,22 +625,18 @@ impl Transaction
         v.into_iter()
     }
 
-    // Removes every signature that is not a valid signature of message, which must be the message bytes of this
-    // transaction, by the address that it is for; so each such address needs to sign again.  Returns the addresses
-    // whose signatures were removed.
+    // Removes every signature that is not a valid signature of the message by the address that it is for; so each such
+    // address needs to sign again.  Returns the addresses whose signatures were removed.
     //
     // Signatures are checked as strictly as the Solana runtime checks them.
-    pub fn remove_invalid_signatures(
-        &mut self,
-        message : &[u8]
-    ) -> Vec<Pubkey>
+    pub fn remove_invalid_signatures(&mut self) -> Vec<Pubkey>
     {
         let mut removed = vec![];
 
         for s in self.signed_read_write_addresses.iter_mut().chain(self.signed_read_only_addresses.iter_mut()) {
             if let Some(signature) = s.signature {
                 let valid = ed25519_dalek::PublicKey::from_bytes(&s.pubkey.0)
-                    .and_then(|p| p.verify_strict(message, &ed25519_dalek::Signature::from_bytes(&signature)?))
+                    .and_then(|p| p.verify_strict(&self.message, &ed25519_dalek::Signature::from_bytes(&signature)?))
                     .is_ok();
 
                 if !valid {
@@ -663,30 +687,40 @@ impl Transaction
             Self::encode_signature(signature.signature, w)?;
         }
 
-        self.message(w)
+        Self::write(w, &self.message)
     }
 
+    // Only the shortest encoding of each value is accepted, as by the Solana runtime
     fn decode_compact_u16(r : &mut dyn std::io::Read) -> Result<u16, Option<String>>
     {
-        let mut buf = [0_u8; 3];
+        let mut value = 0_u32;
 
-        Self::read(r, &mut buf[0..1])?;
+        for i in 0..3 {
+            let mut buf = [0_u8; 1];
 
-        if (buf[0] & 0x80) == 0x80 {
-            Self::read(r, &mut buf[1..2])?;
-            if buf[1] & 0x80 == 0x80 {
-                Self::read(r, &mut buf[2..3])?;
-                Ok((((buf[0] as u16) & !0x80) << 0) |
-                    (((buf[1] as u16) & !0x80) << 7) |
-                    (((buf[2] as u16) & !0x00) << 14))
+            Self::read(r, &mut buf)?;
+
+            // A final byte of zero adds nothing, so the encoding could have been shorter
+            if (i > 0) && (buf[0] == 0) {
+                break;
             }
-            else {
-                Ok((((buf[0] as u16) & !0x80) << 0) | (((buf[1] as u16) & !0x80) << 7))
+
+            value |= ((buf[0] & !0x80) as u32) << (7 * i);
+
+            if (buf[0] & 0x80) == 0 {
+                return u16::try_from(value).map_err(|_| Some("Invalid count: too large".to_string()));
             }
         }
-        else {
-            Ok(buf[0] as u16)
-        }
+
+        Err(Some("Invalid encoding of a count".to_string()))
+    }
+
+    // Decodes a list of the indexes of entries of an address lookup table
+    fn decode_indexes(r : &mut dyn std::io::Read) -> Result<Vec<u8>, Option<String>>
+    {
+        let mut indexes = vec![0_u8; Self::decode_compact_u16(r)? as usize];
+        Self::read(r, &mut indexes)?;
+        Ok(indexes)
     }
 
     fn decode_signature_from_header(
@@ -723,73 +757,43 @@ impl Transaction
         }
     }
 
-    // Searching is done irrespective of account permissions.  This matches the expected Solana runtime behavior,
-    // where the execution system will perform a similar action.  It is technically possible to encode the same
-    // address with multiple permissions versions, but the runtime will reject such a transaction with an error about
-    // "Account loaded twice"
-    fn find_address_index(
-        &self,
-        address : &Address
-    ) -> Option<u8>
-    {
-        match self.signed_read_write_addresses.iter().position(|s| address == &s.pubkey) {
-            Some(index) => return Some(index as u8),
-            None => ()
-        }
-
-        let mut offset = self.signed_read_write_addresses.len();
-
-        match self.signed_read_only_addresses.iter().position(|s| address == &s.pubkey) {
-            Some(index) => return Some((index + offset) as u8),
-            None => ()
-        }
-
-        offset += self.signed_read_only_addresses.len();
-
-        match self.unsigned_read_write_addresses.iter().position(|a| address == a) {
-            Some(index) => return Some((index + offset) as u8),
-            None => ()
-        }
-
-        offset += self.unsigned_read_write_addresses.len();
-
-        match self.unsigned_read_only_addresses.iter().position(|a| address == a) {
-            Some(index) => Some((index + offset) as u8),
-            None => None
-        }
-    }
-
-    // Returns (address, is_signed, read_write)
-    fn find_address_at_index(
+    // Returns the account that instructions refer to by index.  The accounts are numbered in this order: the addresses
+    // in the transaction itself, in the order that it lists them; then the writable entries of every address lookup
+    // table; and then the read only entries of every address lookup table.
+    fn find_account_at_index(
         &self,
         index : u8
-    ) -> Option<(Address, bool, bool)>
+    ) -> Option<InstructionAccount>
     {
-        let mut uindex = index as usize;
+        let known = |address : [u8; 32], is_signed, is_read_write| InstructionAccount {
+            address : AccountAddress::Known(Address(address)),
+            is_signed,
+            is_read_write
+        };
 
-        if uindex < self.signed_read_write_addresses.len() {
-            return Some((Address(self.signed_read_write_addresses[uindex].pubkey.0), true, true));
-        }
+        let lookup = |table : &AddressTableLookup, index : &u8, is_read_write| InstructionAccount {
+            address : AccountAddress::Lookup(table.table_address.clone(), *index),
+            is_signed : false,
+            is_read_write
+        };
 
-        uindex -= self.signed_read_write_addresses.len();
-
-        if uindex < self.signed_read_only_addresses.len() {
-            return Some((Address(self.signed_read_only_addresses[uindex].pubkey.0), true, false));
-        }
-
-        uindex -= self.signed_read_only_addresses.len();
-
-        if uindex < self.unsigned_read_write_addresses.len() {
-            return Some((Address(self.unsigned_read_write_addresses[uindex].0), false, true));
-        }
-
-        uindex -= self.unsigned_read_write_addresses.len();
-
-        if uindex < self.unsigned_read_only_addresses.len() {
-            return Some((Address(self.unsigned_read_only_addresses[uindex].0), false, false));
-        }
-
-        None
+        self.signed_read_write_addresses
+            .iter()
+            .map(|s| known(s.pubkey.0, true, true))
+            .chain(self.signed_read_only_addresses.iter().map(|s| known(s.pubkey.0, true, false)))
+            .chain(self.unsigned_read_write_addresses.iter().map(|a| known(a.0, false, true)))
+            .chain(self.unsigned_read_only_addresses.iter().map(|a| known(a.0, false, false)))
+            .chain(
+                self.address_table_lookups
+                    .iter()
+                    .flat_map(|t| t.read_write_indexes.iter().map(move |i| lookup(t, i, true)))
+            )
+            .chain(
+                self.address_table_lookups
+                    .iter()
+                    .flat_map(|t| t.read_only_indexes.iter().map(move |i| lookup(t, i, false)))
+            )
+            .nth(index as usize)
     }
 
     fn encode_compact_u16(
@@ -1114,17 +1118,10 @@ fn main()
 
                         // If a completely decoded transaction was found, sign it
                         Ok(mut decoded_tx) => {
-                            // Get the transaction to sign -- everything except the signatures
-                            let mut message = vec![];
-                            decoded_tx.message(&mut message).unwrap_or_else(|e| {
-                                eprintln!("\n{}\n", e);
-                                std::process::exit(-1);
-                            });
-
                             // Signatures already in the transaction cannot be trusted: for example, the transaction
                             // may have been changed since it was signed.  Remove any that are not valid, so that they
                             // are either replaced below, or listed as still needed.
-                            let removed = decoded_tx.remove_invalid_signatures(&message);
+                            let removed = decoded_tx.remove_invalid_signatures();
 
                             // Show the user what is being signed.  It is signed without asking, so it is up to the user
                             // to examine it before using the result.
@@ -1168,7 +1165,7 @@ fn main()
                                 let pubkey_string = pubkey.to_string();
                                 match keys.get(&pubkey_string) {
                                     Some(keypair) => {
-                                        decoded_tx.sign(&pubkey, keypair.sign(&message)).unwrap_or_else(|e| {
+                                        decoded_tx.sign(&pubkey, keypair.sign(&decoded_tx.message)).unwrap_or_else(|e| {
                                             eprintln!("\nFailed to sign with key {}: {}\n", pubkey_string, e);
                                             std::process::exit(-1);
                                         })
@@ -1258,13 +1255,31 @@ impl std::fmt::Display for Address
     }
 }
 
-impl PartialEq<Pubkey> for Address
+impl AccountAddress
 {
-    fn eq(
+    // Returns true if this is known to be address
+    fn is(
         &self,
-        other : &Pubkey
+        address : &Address
     ) -> bool
     {
-        self.0 == other.0
+        match self {
+            AccountAddress::Known(a) => a == address,
+            AccountAddress::Lookup(..) => false
+        }
+    }
+}
+
+impl std::fmt::Display for AccountAddress
+{
+    fn fmt(
+        &self,
+        f : &mut std::fmt::Formatter
+    ) -> std::fmt::Result
+    {
+        match self {
+            AccountAddress::Known(address) => write!(f, "{}", address),
+            AccountAddress::Lookup(table, index) => write!(f, "UNKNOWN: entry {} of lookup table {}", index, table)
+        }
     }
 }
