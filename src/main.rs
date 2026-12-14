@@ -928,16 +928,41 @@ fn main()
 
             line.retain(|c| !c.is_whitespace());
 
-            if line.len() > 0 {
-                tx.push_str(&line);
+            // A blank line always discards whatever incomplete input there is.  Otherwise, the remains of a transaction
+            // that was missing its end would have the next transaction appended to them, and the result could decode as
+            // a transaction that the user never intended to sign.
+            if line.len() == 0 {
+                if tx.len() > 0 {
+                    eprintln!("  Incomplete or invalid transaction discarded.  Nothing was signed.");
+                    eprintln!("\n  Enter the entire transaction again.\n");
+                    tx.clear();
+                }
+                continue;
             }
+
+            tx.push_str(&line);
 
             // Attempt a decode.  Might be short because not all lines of the transaction have been provided yet.
 
             // Decode Base64
             match base64::decode(&tx) {
                 Ok(bytes) => {
-                    match Transaction::decode(&mut bytes.as_slice()) {
+                    // Decoding advances this past the bytes that it uses, leaving any that follow the transaction
+                    let mut remaining = bytes.as_slice();
+
+                    match Transaction::decode(&mut remaining) {
+                        // Nothing may follow a transaction.  If something does, then this is probably not the
+                        // transaction that the user meant to enter, but the remains of an incomplete one with another
+                        // appended to it, so it must not be signed.
+                        Ok(_) if remaining.len() > 0 => {
+                            eprintln!(
+                                "\n  Transaction discarded: it is followed by {} extra bytes.  Nothing was signed.",
+                                remaining.len()
+                            );
+                            eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
+                            tx.clear();
+                        },
+
                         // If a completely decoded transaction was found, sign it
                         Ok(mut decoded_tx) => {
                             // Get the transaction to sign -- everything except the signatures
@@ -1027,13 +1052,10 @@ fn main()
                         Err(None) => ()
                     }
                 },
-                Err(e) => {
-                    if line.len() == 0 {
-                        eprintln!("  Invalid Base64 input: {}", e);
-                        eprintln!("\n  Clearing tx data, start again.");
-                        break;
-                    }
-                },
+
+                // Not valid Base64, or not yet, since a line can end part way through a group of 4 characters.  Continue
+                // reading lines; a blank line discards the input.
+                Err(_) => ()
             }
         }
 
