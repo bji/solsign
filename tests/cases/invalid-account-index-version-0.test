@@ -1,0 +1,27 @@
+# An account that is neither in the list of addresses nor looked up
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+version: 0
+signers: PAYER
+writable: DESTINATION
+read only: PROGRAM
+instruction: PROGRAM (3, 4, 5)
+lookup table: TABLE (1) (2)
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: Invalid address index 5 referenced from instruction 0.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

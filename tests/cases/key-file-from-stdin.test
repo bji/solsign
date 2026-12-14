@@ -1,0 +1,16 @@
+# A key file that is not an ordinary file, as with the shell's <(command).  Opening these depends on
+# solsign being able to read its own entries in /proc.  Reading the key uses up the input, so there is no transaction.
+arguments: --no-prompt /dev/stdin
+--- stdin
+[PRIVATE_KEY_OF_PAYER,PUBLIC_KEY_OF_PAYER]
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

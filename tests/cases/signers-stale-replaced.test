@@ -1,0 +1,66 @@
+# Signatures made before the transaction was changed are replaced, if the keys are available
+arguments: --no-prompt PAYER.json SECOND.json THIRD.json
+--- transaction CHANGED
+signers: PAYER, SECOND
+read only signers: THIRD
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 58 1b 00 00 00 00 00 00
+instruction: SYSTEM_PROGRAM (SECOND, DESTINATION) 02 00 00 00 08 00 00 00 00 00 00 00
+--- transaction TRANSFER
+signers: PAYER, SECOND
+read only signers: THIRD
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 07 00 00 00 00 00 00 00
+instruction: SYSTEM_PROGRAM (SECOND, DESTINATION) 02 00 00 00 08 00 00 00 00 00 00 00
+signatures: PAYER of CHANGED, SECOND of CHANGED, THIRD of CHANGED
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+
+  Transaction is complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER_AND_SECOND_AND_THIRD
+
+  Signature:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+
+--- stderr
+
+  Transaction:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (INVALID signature removed, to be signed now)
+      SECOND (INVALID signature removed, to be signed now)
+      THIRD (INVALID signature removed, to be signed now)
+
+    Instruction 1 of 2:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 07 00 00 00 00 00 00 00
+
+    Instruction 2 of 2:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. SECOND (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 08 00 00 00 00 00 00 00
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signature
+  or signed transaction below only if the transaction is acceptable to you.

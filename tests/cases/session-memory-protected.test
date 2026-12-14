@@ -1,0 +1,43 @@
+# The memory of solsign is protected while it runs
+arguments: PAYER.json
+--- addresses
+WALLET HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk
+--- session
+wait to continue:
+secret abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+wait for no passphrase:
+secret 
+wait to continue:
+protected
+secret 
+wait signing challenge password:
+protected
+secret 
+wait encoded transaction:
+end
+--- status
+0
+--- screen
+
+  Public keys provided thus far:
+
+    PAYER
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter passphrase seed, or press ENTER for no passphrase:\x20
+
+  Public keys provided thus far:
+
+    PAYER
+    WALLET (from seed words)
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter a password to be challenged with before each transaction is signed
+  or press ENTER for no signing challenge password:\x20
+
+  Enter Base64 encoded transaction:
+
+
+

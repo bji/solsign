@@ -1,0 +1,20 @@
+# A transaction without its end
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+{BASE64_OF_TRANSFER first 248}
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+ERROR: Input ended, but the transaction is incomplete.  Nothing was signed.
+

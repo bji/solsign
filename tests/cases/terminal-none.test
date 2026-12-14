@@ -1,0 +1,20 @@
+# Without --no-prompt, and without a terminal, solsign cannot ask for keys
+arguments: PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stdout
+
+  Public keys provided thus far:
+
+    PAYER
+--- stderr
+
+ERROR: Failed to read from terminal: No such device or address (os error 6)
+

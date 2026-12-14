@@ -1,0 +1,17 @@
+# One byte too many
+arguments: --no-prompt too-long.json
+--- key file too-long.json
+[PRIVATE_KEY_OF_PAYER,PUBLIC_KEY_OF_PAYER,1]
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stderr
+
+ERROR: Invalid private key file too-long.json: expected 64 bytes, got 65
+

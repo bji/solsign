@@ -1,0 +1,27 @@
+# A transaction without its end, then all of it without a blank line between.  The two run together, and the
+# result must not be signed.
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+{BASE64_OF_TRANSFER first 248}
+BASE64_OF_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: it is followed by 203 extra bytes.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

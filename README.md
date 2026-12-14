@@ -50,6 +50,8 @@ Finally, build and install it:
 `cargo install --path .`
 
 
+To run the tests of solsign, use `cargo test --release`.  See [tests/README.md](tests/README.md) for more about them.
+
 # Using solsign #
 
 `solsign --help` will show brief help text describing its usage.

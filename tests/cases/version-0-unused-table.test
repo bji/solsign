@@ -1,0 +1,61 @@
+# Lookup tables that are listed but not used by any instruction are shown
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+version: 0
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 05 00 00 00 00 00 00 00
+lookup table: TABLE_1 () ()
+lookup table: TABLE_2 (1) ()
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+
+  Transaction is complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+  Signature:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+
+--- stderr
+
+  Transaction:
+
+    Version:          0
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 05 00 00 00 00 00 00 00
+
+    Address lookup tables used:
+      TABLE_1
+        Writable entries:  None
+        Read only entries: None
+      TABLE_2
+        Writable entries:  1
+        Read only entries: None
+
+  WARNING: this transaction uses accounts whose addresses are not in the transaction,
+  but in the on-chain lookup tables above.  solsign works off-line, so it cannot show
+  these addresses.  Look them up by other means before accepting the transaction.
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signature
+  or signed transaction below only if the transaction is acceptable to you.

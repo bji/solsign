@@ -1,0 +1,20 @@
+# A transaction encoded as Base58 rather than Base64
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE58_OF_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+ERROR: Input ended, but the transaction is incomplete, or is not valid Base64 (Encoded text cannot have a 6-bit remainder.).  Nothing was signed.
+

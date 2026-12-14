@@ -1,0 +1,18 @@
+# Ctrl-C while typing a passphrase
+arguments: PAYER.json
+--- session
+wait to continue:
+secret abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+wait for no passphrase:
+keys hunter\x03
+--- status
+signal 2
+--- screen
+
+  Public keys provided thus far:
+
+    PAYER
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter passphrase seed, or press ENTER for no passphrase:\x20

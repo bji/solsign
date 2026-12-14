@@ -1,0 +1,27 @@
+# All keys provided are listed
+arguments: PAYER.json SECOND.json PAYER.json
+--- session
+wait to continue:
+secret 
+wait signing challenge password:
+secret 
+wait encoded transaction:
+end
+--- status
+0
+--- screen
+
+  Public keys provided thus far:
+
+    PAYER
+    SECOND
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter a password to be challenged with before each transaction is signed
+  or press ENTER for no signing challenge password:\x20
+
+  Enter Base64 encoded transaction:
+
+
+

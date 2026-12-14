@@ -1,0 +1,46 @@
+# Help is printed wherever --help is given
+arguments: PAYER.json --no-prompt --help
+--- status
+0
+--- stdout
+
+Usage: solsign [--help]
+       solsign [--no-prompt] [KEY_FILE]...
+
+  solsign reads Solana transactions in Base64 encoded format from stdin,
+  displays them, signs them, writes signed transactions and signatures to
+  stdout.
+
+  On start-up, solsign reads any private key files specified on the command
+  line. It also prompts for mnemonic and passcode combinations, and derives
+  from each the keys of the first 100 accounts of common kinds of wallet.
+  Collectively these signing keys become available to the program to sign
+  transactions.
+
+  After reading in private keys, solsign asks the user to supply a challenge
+  password which will be used to ensure that the correct user is signing
+  subsequent transactions.  Entering a password is highly recommended as it
+  will protect the user in case an intruder gains access to the command
+  line.
+
+  solsign then enters a loop where it waits to read Base64 encoded
+  transactions from standard input. After each encoded transaction is read
+  in, solsign displays its contents on stderr.  The user should verify them,
+  and use the resulting signature only if the transaction is acceptable.
+  Then, if there was a challenge password set, solsign will require the
+  user to supply that password before proceeding.
+  For any signatures not provided within the transaction, if the key
+  required for that signature was provided to solsign, the transaction will
+  be signed with that key.
+
+  After all possible signatures are applied, if the transaction is still not
+  completely signed, then the list of pubkeys which must still sign the
+  transaction is printed, along with the Base64 encoded version of the
+  partially signed transaction is printed, ready for further signing.
+
+  If after signing, the transaction is completely signed, then the signature
+  of the transaction is printed.
+
+  Errors are printed to stderr. The exit status is zero only if no input
+  was rejected or, with --no-prompt, if a transaction was processed.
+

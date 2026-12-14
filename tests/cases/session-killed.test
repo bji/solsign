@@ -1,0 +1,15 @@
+# If solsign is killed while seed words are being typed, they are not left for the shell to read
+arguments: PAYER.json
+--- session
+wait to continue:
+keys abandon abandon
+kill
+--- status
+signal 9
+--- screen
+
+  Public keys provided thus far:
+
+    PAYER
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20\c

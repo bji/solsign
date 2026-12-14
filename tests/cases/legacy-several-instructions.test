@@ -1,0 +1,95 @@
+# Several instructions, with no accounts, and with data of lengths around that of a row
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: PROGRAM
+instruction: PROGRAM ()
+instruction: PROGRAM (DESTINATION) 00
+instruction: PROGRAM (DESTINATION) 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e
+instruction: PROGRAM (DESTINATION) 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
+instruction: PROGRAM (DESTINATION) 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10
+instruction: PROGRAM (DESTINATION) 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+instruction: PROGRAM (DESTINATION) 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f 20
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+
+  Transaction is complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+  Signature:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+
+--- stderr
+
+  Transaction:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 7:
+      Program: PROGRAM
+      Accounts: 0
+      Data: 0 bytes
+
+    Instruction 2 of 7:
+      Program: PROGRAM
+      Accounts: 1
+        1. DESTINATION (writable)
+      Data: 1 bytes
+        00
+
+    Instruction 3 of 7:
+      Program: PROGRAM
+      Accounts: 1
+        1. DESTINATION (writable)
+      Data: 15 bytes
+        00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e
+
+    Instruction 4 of 7:
+      Program: PROGRAM
+      Accounts: 1
+        1. DESTINATION (writable)
+      Data: 16 bytes
+        00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
+
+    Instruction 5 of 7:
+      Program: PROGRAM
+      Accounts: 1
+        1. DESTINATION (writable)
+      Data: 17 bytes
+        00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
+        10
+
+    Instruction 6 of 7:
+      Program: PROGRAM
+      Accounts: 1
+        1. DESTINATION (writable)
+      Data: 32 bytes
+        00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
+        10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+
+    Instruction 7 of 7:
+      Program: PROGRAM
+      Accounts: 1
+        1. DESTINATION (writable)
+      Data: 33 bytes
+        00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
+        10 11 12 13 14 15 16 17 18 19 1a 1b 1c 1d 1e 1f
+        20
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signature
+  or signed transaction below only if the transaction is acceptable to you.

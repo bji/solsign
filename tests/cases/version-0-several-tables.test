@@ -1,0 +1,80 @@
+# Several lookup tables.  The writable accounts of all tables come before the read only ones of any.
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+version: 0
+signers: PAYER
+writable: DESTINATION
+read only: PROGRAM
+instruction: PROGRAM (PAYER, 3, 4, 5, 6, 7) 07
+instruction: PROGRAM (7, 3)
+lookup table: TABLE_1 (1) (2)
+lookup table: TABLE_2 (3, 4) ()
+lookup table: TABLE_3 () (5)
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+
+  Transaction is complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+  Signature:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+
+--- stderr
+
+  Transaction:
+
+    Version:          0
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 2:
+      Program: PROGRAM
+      Accounts: 6
+        1. PAYER (writable, signer)
+        2. UNKNOWN: entry 1 of lookup table TABLE_1 (writable)
+        3. UNKNOWN: entry 3 of lookup table TABLE_2 (writable)
+        4. UNKNOWN: entry 4 of lookup table TABLE_2 (writable)
+        5. UNKNOWN: entry 2 of lookup table TABLE_1 (read only)
+        6. UNKNOWN: entry 5 of lookup table TABLE_3 (read only)
+      Data: 1 bytes
+        07
+
+    Instruction 2 of 2:
+      Program: PROGRAM
+      Accounts: 2
+        1. UNKNOWN: entry 5 of lookup table TABLE_3 (read only)
+        2. UNKNOWN: entry 1 of lookup table TABLE_1 (writable)
+      Data: 0 bytes
+
+    Addresses not used by any instruction:
+      DESTINATION
+
+    Address lookup tables used:
+      TABLE_1
+        Writable entries:  1
+        Read only entries: 2
+      TABLE_2
+        Writable entries:  3, 4
+        Read only entries: None
+      TABLE_3
+        Writable entries:  None
+        Read only entries: 5
+
+  WARNING: this transaction uses accounts whose addresses are not in the transaction,
+  but in the on-chain lookup tables above.  solsign works off-line, so it cannot show
+  these addresses.  Look them up by other means before accepting the transaction.
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signature
+  or signed transaction below only if the transaction is acceptable to you.

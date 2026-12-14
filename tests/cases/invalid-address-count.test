@@ -1,0 +1,26 @@
+# Fewer addresses than the header needs
+arguments: --no-prompt PAYER.json
+--- bytes INVALID
+01 {00 *64}                              # One signature, not provided
+01 00 03                                # 1 signer, 3 read only
+03 PAYER DESTINATION SYSTEM_PROGRAM
+RECENT_BLOCKHASH
+01 02 02 00 01 0c 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_INVALID
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: Too few addresses in header; 3 supplied but at least 4 required.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

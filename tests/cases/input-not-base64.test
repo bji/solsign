@@ -1,0 +1,15 @@
+# Text that is not Base64
+arguments: --no-prompt PAYER.json
+--- stdin
+This is not a transaction!
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+ERROR: Input ended, but the transaction is incomplete, or is not valid Base64 (Invalid byte 33, offset 21.).  Nothing was signed.
+

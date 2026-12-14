@@ -1,0 +1,26 @@
+# A count that does not fit in 16 bits
+arguments: --no-prompt PAYER.json
+--- bytes INVALID
+01 {00 *64}                              # One signature, not provided
+01 00 01                                # 1 signer, 0 read only signers, 1 read only
+ff ff 04 PAYER DESTINATION SYSTEM_PROGRAM # 81919 addresses
+RECENT_BLOCKHASH
+01 02 02 00 01 0c 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_INVALID
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: Invalid count: too large.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

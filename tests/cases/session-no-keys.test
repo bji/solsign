@@ -1,0 +1,16 @@
+# No keys provided at all
+--- session
+wait to continue:
+secret 
+--- status
+255
+--- screen
+
+  Public keys provided thus far:
+
+    None
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  No keys provided, cannot sign.  Exiting.
+

@@ -1,0 +1,17 @@
+# A key file that is not text
+arguments: --no-prompt binary.json
+--- key file binary.json
+\xff\xfe\x00\x80\c
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stderr
+
+ERROR: Failed to read key file binary.json: stream did not contain valid UTF-8
+

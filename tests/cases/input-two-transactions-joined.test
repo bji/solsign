@@ -1,0 +1,32 @@
+# Two transactions in one encoding
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- bytes JOINED
+TRANSFER SECOND_TRANSFER
+--- stdin
+BASE64_OF_JOINED
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: it is followed by 215 extra bytes.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

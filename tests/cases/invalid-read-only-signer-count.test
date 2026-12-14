@@ -1,0 +1,26 @@
+# More read only signers than signers
+arguments: --no-prompt PAYER.json
+--- bytes INVALID
+01 {00 *64}                              # One signature, not provided
+01 02 01                                # 1 signer, 2 read only signers
+03 PAYER DESTINATION SYSTEM_PROGRAM
+RECENT_BLOCKHASH
+01 02 02 00 01 0c 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_INVALID
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: Too many signed read only addresses: expected at most 1, got 2.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

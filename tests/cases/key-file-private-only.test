@@ -1,0 +1,17 @@
+# Only the private half of a key
+arguments: --no-prompt private-only.json
+--- key file private-only.json
+[PRIVATE_KEY_OF_PAYER]
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stderr
+
+ERROR: Invalid private key file private-only.json: expected 64 bytes, got 32
+

@@ -1,0 +1,14 @@
+# Ctrl-C after typing some seed words.  The terminal must be left showing what is typed.
+arguments: PAYER.json
+--- session
+wait to continue:
+keys abandon abandon\x03
+--- status
+signal 2
+--- screen
+
+  Public keys provided thus far:
+
+    PAYER
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20

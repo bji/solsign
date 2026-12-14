@@ -1,0 +1,17 @@
+# A file that does not hold a key.  Its contents must not be printed, as they may be secret.
+arguments: --no-prompt not-a-key.json
+--- key file not-a-key.json
+\x7b"this": "is not a key"\x7d
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stderr
+
+ERROR: Invalid key file value not-a-key.json: invalid digit found in string
+

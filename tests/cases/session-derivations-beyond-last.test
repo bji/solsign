@@ -1,0 +1,91 @@
+# The accounts after the last that solsign finds keys for
+--- addresses
+ACCOUNT_100_CHANGE_0 CR7kf8TDrpySBuySYB4fNv5QiEghght3boSS26ajJ7Eg
+ACCOUNT_100 G5DnnAkA9jV3WZ25xh1Z6FcH3vtSyLi6p9nmPpr6dQMX
+ACCOUNT_0_CHANGE_100 YCWSU3TvMxocwbg7FykHsqbMJRkiAMaLnTq3UKCFFrq
+FIRST_ACCOUNT HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk
+--- transaction TRANSFER
+signers: ACCOUNT_100_CHANGE_0, ACCOUNT_100, ACCOUNT_0_CHANGE_100
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (ACCOUNT_100_CHANGE_0, DESTINATION) 02 00 00 00 01 00 00 00 00 00 00 00
+--- session
+wait to continue:
+secret abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+wait for no passphrase:
+secret 
+wait to continue:
+secret 
+wait signing challenge password:
+secret 
+wait encoded transaction:
+type BASE64_OF_TRANSFER
+wait encoded transaction:
+end
+--- status
+0
+--- screen
+
+  Public keys provided thus far:
+
+    None
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter passphrase seed, or press ENTER for no passphrase:\x20
+
+  Public keys provided thus far:
+
+    FIRST_ACCOUNT (from seed words)
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter a password to be challenged with before each transaction is signed
+  or press ENTER for no signing challenge password:\x20
+
+  Enter Base64 encoded transaction:
+
+BASE64_OF_TRANSFER_UNSIGNED
+
+  Transaction:
+
+    Version:          Legacy
+    Fee payer:        ACCOUNT_100_CHANGE_0
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      ACCOUNT_100_CHANGE_0 (key not available)
+      ACCOUNT_100 (key not available)
+      ACCOUNT_0_CHANGE_100 (key not available)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. ACCOUNT_100_CHANGE_0 (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 01 00 00 00 00 00 00 00
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signature
+  or signed transaction below only if the transaction is acceptable to you.
+
+  NOTE: none of the keys provided can sign this transaction.
+  If one of them should, then the seed words or passphrase may have
+  been mistyped.  To enter them again, restart solsign.
+
+  Pubkeys still needed to sign:
+
+    ACCOUNT_0_CHANGE_100
+
+    ACCOUNT_100
+
+    ACCOUNT_100_CHANGE_0
+
+  Partially signed transaction:
+
+BASE64_OF_TRANSFER_UNSIGNED
+
+  Enter Base64 encoded transaction:
+
+
+

@@ -1,0 +1,24 @@
+# One byte more than Solana accepts
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+read only: PROGRAM
+instruction: PROGRAM (PAYER) {ab *1062}
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+--- stderr
+
+  Transaction discarded: it is 1233 bytes with all of its signatures; the most that Solana accepts is 1232.  Nothing was signed.
+
+  Press ENTER, then enter the entire transaction again.
+
+
+ERROR: Input ended without a transaction to sign.  Nothing was signed.
+

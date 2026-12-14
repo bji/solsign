@@ -1,0 +1,103 @@
+# The largest transaction, after space for signatures that are left out is included
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER, SIGNER_1, SIGNER_2
+read only: PROGRAM
+instruction: PROGRAM (PAYER) {ab *869}
+signatures:
+--- stdin
+BASE64_OF_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transaction:
+
+
+  Pubkeys still needed to sign:
+
+    SIGNER_1
+
+    SIGNER_2
+
+  Partially signed transaction:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+--- stderr
+
+  Transaction:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+      SIGNER_1 (key not available)
+      SIGNER_2 (key not available)
+
+    Instruction 1 of 1:
+      Program: PROGRAM
+      Accounts: 1
+        1. PAYER (writable, signer)
+      Data: 869 bytes
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab
+        ab ab ab ab ab
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signature
+  or signed transaction below only if the transaction is acceptable to you.

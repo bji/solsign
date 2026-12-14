@@ -1,0 +1,15 @@
+# Ctrl-D instead of seed words
+arguments: PAYER.json
+--- session
+wait to continue:
+keys \x04
+--- status
+0
+--- screen
+
+  Public keys provided thus far:
+
+    PAYER
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
