@@ -1,5 +1,6 @@
 use ed25519_dalek::Signer;
 use std::collections::HashMap;
+use std::io::{BufRead, Read};
 use zeroize::Zeroize;
 
 /**
@@ -60,6 +61,13 @@ fn usage_string() -> String
 // This comes from solana validator code base, which requires all transactions to fit inside an IPV4 UDP packet
 // minus some overhead
 pub const MAXIMUM_TRANSACTION_BYTES : u16 = 1232;
+
+// The length of the Base64 encoding of that many bytes: 4 characters for every 3 bytes, rounded up
+const MAXIMUM_TRANSACTION_CHARACTERS : usize = (MAXIMUM_TRANSACTION_BYTES as usize).div_ceil(3) * 4;
+
+// The most bytes accepted in a line of input.  This is far more than any transaction needs, to leave room for
+// whitespace.
+const MAXIMUM_LINE_BYTES : usize = 16 * 1024;
 
 // (1232 - (4 + 32 + 1) - 1) / 64
 pub const MAXIMUM_ED25519_SIGNATURES_COUNT : u8 = 18;
@@ -419,6 +427,49 @@ fn describe_incomplete(tx : &str) -> String
         Ok(_) => "the transaction is incomplete".to_string(),
         Err(e) => format!("the transaction is incomplete, or is not valid Base64 ({})", e)
     }
+}
+
+// Reads a line from stdin, including its line ending, if it has one.  Returns an empty string at the end of input, and
+// None if the line was longer than MAXIMUM_LINE_BYTES, having skipped all of it.  Limiting the length of lines prevents
+// input that is not a transaction at all from using up memory, of which little can be locked (see protect_memory).
+fn read_transaction_line() -> Result<Option<String>, std::io::Error>
+{
+    let mut stdin = std::io::stdin().lock();
+
+    let mut line = vec![];
+
+    stdin.by_ref().take(MAXIMUM_LINE_BYTES as u64).read_until(b'\n', &mut line)?;
+
+    if (line.len() < MAXIMUM_LINE_BYTES) || line.ends_with(b"\n") {
+        return String::from_utf8(line)
+            .map(Some)
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "input is not text"));
+    }
+
+    // Skip the rest of the line
+    loop {
+        let available = stdin.fill_buf()?;
+        if available.len() == 0 {
+            return Ok(None);
+        }
+        let newline = available.iter().position(|b| *b == b'\n');
+        let length = newline.map_or(available.len(), |i| i + 1);
+        stdin.consume(length);
+        if newline.is_some() {
+            return Ok(None);
+        }
+    }
+}
+
+// Discards tx, the input so far, because it is not an acceptable transaction, telling the user why
+fn reject_transaction(
+    tx : &mut String,
+    reason : &str
+)
+{
+    eprintln!("\n  Transaction discarded: {}.  Nothing was signed.", reason);
+    eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
+    tx.clear();
 }
 
 impl Transaction
@@ -812,6 +863,16 @@ impl Transaction
         Ok(())
     }
 
+    // Returns the number of bytes that encode writes.  This can be more than were decoded, since signatures that have
+    // not been provided can be left out of the input, but encode always writes zeroes in place of them.
+    pub fn encoded_length(&self) -> usize
+    {
+        let total_signatures = self.signed_read_write_addresses.len() + self.signed_read_only_addresses.len();
+
+        // The count of signatures is always less than 128, and so is encoded as one byte
+        1 + (total_signatures * EMPTY_SIGNATURE_BYTES.len()) + self.message.len()
+    }
+
     pub fn encode(
         &self,
         w : &mut dyn std::io::Write
@@ -1016,21 +1077,23 @@ fn main()
 
     let mut key_files = Vec::<String>::new();
 
-    key_files.extend(std::env::args().skip(1));
-
-    if key_files.len() > 0 {
-        match key_files[0].as_str() {
+    // Options can be anywhere among the arguments
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
             "--help" => {
                 println!("{}", usage_string());
                 std::process::exit(0);
             },
 
-            "--no-prompt" => {
-                no_prompt = true;
-                key_files.remove(0);
+            "--no-prompt" => no_prompt = true,
+
+            // A key file whose name really does begin with -- can be given as ./--name
+            option if option.starts_with("--") => {
+                eprintln!("\nERROR: Unknown option {}\n\nUse --help to see how to use solsign.\n", option);
+                std::process::exit(-1);
             },
 
-            _ => ()
+            _ => key_files.push(arg)
         }
     }
 
@@ -1165,6 +1228,11 @@ fn main()
         .unwrap_or_else(|e| exit_on_terminal_error(e))
     };
 
+    let too_long = format!(
+        "it is too long; the most that Solana accepts is {} bytes, which is {} characters of Base64",
+        MAXIMUM_TRANSACTION_BYTES, MAXIMUM_TRANSACTION_CHARACTERS
+    );
+
     // Set once any input has been rejected, so that the exit status shows it
     let mut rejected = false;
 
@@ -1174,11 +1242,19 @@ fn main()
         // Read lines until a complete transaction is read in
         let mut tx = "".to_string();
         loop {
-            let mut line = "".to_string();
-            std::io::stdin().read_line(&mut line).unwrap_or_else(|e| {
+            let line = read_transaction_line().unwrap_or_else(|e| {
                 eprintln!("\nERROR: Failed to read transaction: {}.  Nothing was signed.\n", e);
                 std::process::exit(-1);
             });
+
+            let mut line = match line {
+                Some(line) => line,
+                None => {
+                    reject_transaction(&mut tx, &too_long);
+                    rejected = true;
+                    continue;
+                }
+            };
 
             // End of input
             if line.len() == 0 {
@@ -1212,6 +1288,12 @@ fn main()
 
             tx.push_str(&line);
 
+            if tx.len() > MAXIMUM_TRANSACTION_CHARACTERS {
+                reject_transaction(&mut tx, &too_long);
+                rejected = true;
+                continue;
+            }
+
             // Attempt a decode.  Might be short because not all lines of the transaction have been provided yet.
 
             // Decode Base64
@@ -1225,12 +1307,19 @@ fn main()
                         // transaction that the user meant to enter, but the remains of an incomplete one with another
                         // appended to it, so it must not be signed.
                         Ok(_) if remaining.len() > 0 => {
-                            eprintln!(
-                                "\n  Transaction discarded: it is followed by {} extra bytes.  Nothing was signed.",
-                                remaining.len()
+                            reject_transaction(&mut tx, &format!("it is followed by {} extra bytes", remaining.len()));
+                            rejected = true;
+                        },
+
+                        Ok(t) if t.encoded_length() > (MAXIMUM_TRANSACTION_BYTES as usize) => {
+                            reject_transaction(
+                                &mut tx,
+                                &format!(
+                                    "it is {} bytes with all of its signatures; the most that Solana accepts is {}",
+                                    t.encoded_length(),
+                                    MAXIMUM_TRANSACTION_BYTES
+                                )
                             );
-                            eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
-                            tx.clear();
                             rejected = true;
                         },
 
@@ -1336,9 +1425,7 @@ fn main()
 
                         // The input cannot be a transaction, no matter what follows it
                         Err(Some(e)) => {
-                            eprintln!("\n  Transaction discarded: {}.  Nothing was signed.", e);
-                            eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
-                            tx.clear();
+                            reject_transaction(&mut tx, &e);
                             rejected = true;
                         },
 

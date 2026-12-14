@@ -56,7 +56,7 @@ Finally, build and install it:
 
 Pass the `--no-prompt` command line option to cause solsign to skip the "reading keys from standard input" step and to exit after a single transaction has been read in and processed.
 
-All arguments besides `--help` and `--no-prompt` are paths to key files which will be read in and used to sign transactions.
+Options can be given in any position.  All arguments besides `--help` and `--no-prompt` are paths to key files which will be read in and used to sign transactions.
 
 After starting up, unless `--no-prompt` was specified, solsign will prompt for any additional keys that the user would like to supply for signing.  These are supplied as mnemonic seed phrases with optional passphrases, and solsign then finds the keys that they produce by itself.
 
@@ -95,7 +95,7 @@ transactions.
 
 solsign then enters a loop in which it reads Base64 encoded transactions from standard input, signs them, and prints results to standard output.  It stops after a single transaction if the `--no-prompt` command line argument was given, otherwise loops continuing to wait for and process transactions until standard input ends.
 
-A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.  Legacy and version 0 transactions are supported.
+A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.  Legacy and version 0 transactions are supported, of up to 1232 bytes, which is the most that Solana accepts.
 
 A version 0 transaction can use accounts whose addresses are not in the transaction itself, but in on-chain address lookup tables.  solsign works off-line, so it cannot know these addresses: it displays them as `UNKNOWN`, with the lookup table and entry that holds each, and prints a warning.  Look these addresses up by other means before accepting such a transaction.
 
