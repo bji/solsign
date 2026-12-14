@@ -1,6 +1,5 @@
 use ed25519_dalek::Signer;
 use std::collections::HashMap;
-use std::io::Write;
 
 /**
  * Accepts Base64 encoded Solana transactions.
@@ -29,7 +28,8 @@ fn usage_string() -> String
     \x20 displays them, signs them, writes signed transactions and signatures to\n\
     \x20 stdout.\n\n\
     \x20 On start-up, solsign reads any private key files specified on the command\n\
-    \x20 line. It also prompts for mnemonic and passcode combinations from stdin.\n\
+    \x20 line. It also prompts for mnemonic and passcode combinations, and derives\n\
+    \x20 from each the keys of the first 100 accounts of common kinds of wallet.\n\
     \x20 Collectively these signing keys become available to the program to sign\n\
     \x20 transactions.\n\n\
     \x20 After reading in private keys, solsign asks the user to supply a challenge\n\
@@ -248,6 +248,53 @@ fn generate_seed_from_seed_phrase_and_passphrase(
     let mut seed = vec![0u8; PBKDF2_BYTES];
     pbkdf2::pbkdf2::<hmac::Hmac<sha2::Sha512>>(seed_phrase.as_bytes(), salt.as_bytes(), PBKDF2_ROUNDS, &mut seed);
     seed
+}
+
+// Returns the base-58 encoded public key of keypair
+fn public_key_string(keypair : &ed25519_dalek::Keypair) -> String
+{
+    bs58::encode(keypair.public.to_bytes()).into_string()
+}
+
+// How many accounts of each kind of wallet keys are derived for
+const DERIVED_ACCOUNTS_COUNT : u32 = 100;
+
+// Derives every key that a user of common wallets is likely to have from the seed of a mnemonic and passphrase.
+// Wallets differ in how they do this, and users generally do not know how theirs does, so rather than ask, all of these
+// are derived, and whichever ones a transaction needs are used.  Each derived key can only sign for its own public key.
+// The kinds are:
+//
+//    (no path)            The seed itself, as used by solana-keygen unless told otherwise
+//    m/44'/501'           The root path, as used by the solana command line's prompt: without a key
+//    m/44'/501'/N'        Account N, as used with Ledger devices
+//    m/44'/501'/N'/0'     Account N, as used by Phantom and most other wallets
+//    m/44'/501'/0'/N'     Not known to be common, but previous versions of solsign offered these
+//
+// The first key returned is m/44'/501'/0'/0', which is the first account of most wallets.
+fn derive_keypairs(seed : &[u8]) -> Result<Vec<ed25519_dalek::Keypair>, String>
+{
+    let mut paths = vec![vec![44, 501, 0, 0], vec![44, 501]];
+
+    for n in 0..DERIVED_ACCOUNTS_COUNT {
+        paths.push(vec![44, 501, n]);
+        // When n is 0, both of these are m/44'/501'/0'/0', which is already in paths
+        if n > 0 {
+            paths.push(vec![44, 501, n, 0]);
+            paths.push(vec![44, 501, 0, n]);
+        }
+    }
+
+    let mut keypairs = vec![];
+
+    for path in paths {
+        let path : Vec<derivation_path::ChildIndex> =
+            path.into_iter().map(|n| derivation_path::ChildIndex::Hardened(n)).collect();
+        keypairs.push(keypair_from_seed_and_derivation_path(seed, derivation_path::DerivationPath::new(path))?);
+    }
+
+    keypairs.push(keypair_from_seed(seed)?);
+
+    Ok(keypairs)
 }
 
 // Prints bytes as Base64, all on one line and not indented, so that it can be copied and pasted into programs that do
@@ -864,7 +911,11 @@ fn main()
     // This is a map from base-58 encoded public key to key
     let mut keys = HashMap::<String, ed25519_dalek::Keypair>::new();
 
-    let mut keys_in_order = Vec::<String>::new();
+    // Lines describing the keys provided thus far, to show to the user
+    let mut key_descriptions = Vec::<String>::new();
+
+    // How many mnemonics have been entered
+    let mut mnemonics_count = 0;
 
     let mut key_files = Vec::<String>::new();
 
@@ -911,10 +962,10 @@ fn main()
             std::process::exit(-1);
         });
 
-        let public_key = bs58::encode(dalek_keypair.public.to_bytes()).into_string();
+        let public_key = public_key_string(&dalek_keypair);
 
         if keys.insert(public_key.clone(), dalek_keypair).is_none() {
-            keys_in_order.push(public_key);
+            key_descriptions.push(public_key);
         }
     }
 
@@ -923,12 +974,12 @@ fn main()
         loop {
             println!("\n  Public keys provided thus far:\n");
 
-            if keys_in_order.len() == 0 {
+            if key_descriptions.len() == 0 {
                 println!("    None");
             }
             else {
-                for key in &keys_in_order {
-                    println!("    {}", key);
+                for description in &key_descriptions {
+                    println!("    {}", description);
                 }
             }
 
@@ -936,11 +987,12 @@ fn main()
                 rpassword::prompt_password("\n  Enter mnemonic seed words of next key, or press ENTER to continue: ")
                     .unwrap_or_else(|e| exit_on_terminal_error(e));
 
+            // Words are separated by exactly one space when the seed is computed, no matter how they were typed
+            let mnemonic = mnemonic.split_whitespace().collect::<Vec<&str>>().join(" ");
+
             if mnemonic.len() == 0 {
                 break;
             }
-
-            let mnemonic = mnemonic.trim();
 
             let passphrase =
                 rpassword::prompt_password("\n  Enter passphrase seed, or press ENTER for no passphrase: ")
@@ -948,87 +1000,26 @@ fn main()
 
             let seed = generate_seed_from_seed_phrase_and_passphrase(&mnemonic, &passphrase);
 
-            // Now derive keypairs directly, and with derivation path m/44'/501'/0'/0' through m/44'/501'/0'/9', to
-            // cover all expected possible sources of mnemonics and passphrases (i.e. solana-keygen plus standard
-            // wallets).  Then let the user choose which was their key (or none!).
-            let mut keypairs = Vec::<(String, ed25519_dalek::Keypair)>::new();
+            let keypairs = derive_keypairs(&seed).unwrap_or_else(|e| {
+                eprintln!("\n{}\n", e);
+                std::process::exit(-1);
+            });
 
-            keypairs.push((
-                "                ".to_string(),
-                keypair_from_seed(&seed).unwrap_or_else(|e| {
-                    eprintln!("\n{}\n", e);
-                    std::process::exit(-1);
-                })
-            ));
+            // Show only the first public key, which is the one that most users know from their wallet.  The others
+            // would mean nothing to most users; the ones that matter are seen when a transaction that needs them is
+            // displayed.
+            mnemonics_count += 1;
+            key_descriptions.push(format!("{} (from seed words)", public_key_string(&keypairs[0])));
 
-            for i in 0..9 {
-                let mut path = Vec::<derivation_path::ChildIndex>::new();
-                path.push(derivation_path::ChildIndex::Hardened(44));
-                path.push(derivation_path::ChildIndex::Hardened(501));
-                path.push(derivation_path::ChildIndex::Hardened(0));
-                path.push(derivation_path::ChildIndex::Hardened(i));
-                let derivation_path = derivation_path::DerivationPath::new(&*path);
-                keypairs.push((
-                    format!("m/44'/501'/0'/{}'", i),
-                    keypair_from_seed_and_derivation_path(&seed, derivation_path).unwrap_or_else(|e| {
-                        eprintln!("\n{}\n", e);
-                        std::process::exit(-1);
-                    })
-                ));
-            }
-
-            loop {
-                println!("\n  Derived Keys:\n");
-
-                for i in 0..keypairs.len() {
-                    let kp = &keypairs[i];
-                    let padding = if i > 9 { " ".to_string() } else { "  ".to_string() };
-                    println!("   ({}){}{}    {}", i, padding, kp.0, bs58::encode(kp.1.public.to_bytes()).into_string());
-                }
-
-                print!("\n  Select a derived key 0 - 9 from above, or press ENTER to skip: ");
-                let _ = std::io::stdout().flush();
-
-                let mut line = "".to_string();
-                std::io::stdin().read_line(&mut line).unwrap_or_else(|e| {
-                    eprintln!("\nERROR: Failed to read selection: {}\n", e);
-                    std::process::exit(-1);
-                });
-
-                if line.len() == 0 {
-                    println!("\n");
-                    std::process::exit(0);
-                }
-
-                let line = line.replace("\n", "").replace("\r", "");
-
-                if line.len() == 0 {
-                    break;
-                }
-
-                if let Ok(selection) = u8::from_str_radix(&line, 10).map(|s| s as usize) {
-                    if selection < keypairs.len() {
-                        let kp = keypairs.remove(selection).1;
-                        let public_key = bs58::encode(kp.public.to_bytes()).into_string();
-                        if keys.insert(public_key.clone(), kp).is_none() {
-                            keys_in_order.push(public_key);
-                        }
-                        break;
-                    }
-                    else {
-                        println!("\n\n  Invalid selection, try again.\n");
-                    }
-                }
-                else {
-                    println!("\n\n  Invalid selection, try again.\n");
-                }
+            for keypair in keypairs {
+                keys.entry(public_key_string(&keypair)).or_insert(keypair);
             }
         }
     }
 
     println!("");
 
-    if keys_in_order.len() == 0 {
+    if keys.len() == 0 {
         eprintln!("  No keys provided, cannot sign.  Exiting.\n");
         std::process::exit(-1);
     }
@@ -1161,6 +1152,7 @@ fn main()
                             // For every signature incomplete within the transaction, add that signature if we
                             // have the key, otherwise, put the bs58 encoded key in here.
                             let mut unsigned = Vec::<String>::new();
+                            let mut signed_count = 0;
                             decoded_tx.needed_signatures().for_each(|pubkey| {
                                 let pubkey_string = pubkey.to_string();
                                 match keys.get(&pubkey_string) {
@@ -1168,11 +1160,20 @@ fn main()
                                         decoded_tx.sign(&pubkey, keypair.sign(&decoded_tx.message)).unwrap_or_else(|e| {
                                             eprintln!("\nFailed to sign with key {}: {}\n", pubkey_string, e);
                                             std::process::exit(-1);
-                                        })
+                                        });
+                                        signed_count += 1;
                                     },
                                     None => unsigned.push(pubkey_string)
                                 }
                             });
+
+                            if (signed_count == 0) && (unsigned.len() > 0) {
+                                eprintln!("\n  NOTE: none of the keys provided can sign this transaction.");
+                                if mnemonics_count > 0 {
+                                    eprintln!("  If one of them should, then the seed words or passphrase may have");
+                                    eprintln!("  been mistyped.  To enter them again, restart solsign.");
+                                }
+                            }
 
                             // Now output
                             let mut encoded_tx = vec![];
