@@ -78,11 +78,15 @@ solsign then enters a loop in which it reads Base64 encoded transactions from st
 
 A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.
 
-When a transaction is input, solsign signs it with whatever matching keys it has, and then if the transaction is completely signed, outputs:
+When a transaction is input, solsign displays everything that it holds: its fee payer, recent blockhash, and signers, and the program, accounts, and data of each instruction.  The data is shown as hexadecimal bytes, since solsign does not know what each program's instructions mean.  The transaction is displayed on standard error, so that standard output has only the results.
+
+**Important:** solsign does not ask whether to sign the transaction.  Verify the contents that it displays, and use the resulting signature or signed transaction only if the transaction is acceptable to you.
+
+solsign then signs the transaction with whatever matching keys it has, and then if the transaction is completely signed, outputs:
 
 `Transaction is complete:`
 
-Followed by a Base64 encoded version of the completely signed transaction, and then followed by:
+Followed by a Base64 encoded version of the completely signed transaction, all on one line so that it can be pasted into other programs, and then followed by:
 
 `Signature:`
 
@@ -96,7 +100,7 @@ Followed by a list of public keys of the keypairs that still must sign the trans
 
 `Partially signed transaction:`
 
-And then the Base64 encoded version of the partially signed transaction, ready to be used in subsequent solsign invocations to continue signing.
+And then the Base64 encoded version of the partially signed transaction, also all on one line, ready to be used in subsequent solsign invocations to continue signing.
 
 # Example Session #
 
@@ -215,25 +219,15 @@ AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
 ```
 
-The user copy-pastes a Base64 encoded transaction in for signing, then takes
+The user copy-pastes a Base64 encoded transaction in for signing, examines the
+transaction that solsign displays (not shown here), and then takes
 a few attempts to properly enter their challenge password.
 
 ```
 
   Transaction is complete:
 
-    Ab+EThyFDLUilIm6Dm1VDcZ+6ivtOH5G77IrcdsCeFJ1avmPmO0NPDHzHB9FNQr4UYptrc+O
-    6zi0r4sYg1s3KQABAAcPpSP6/XjGgrH6v7iCy7QQOeOQBPwglBAk9Jy6QyeSwSpPb+EUsfYZ
-    yL62JkOHBWY52pVBwq0oLK4uTwWtaNHTv3tz5xPtCaHjGkJYHJH/BA1HTzS7j/hQTPgHtfJE
-    JzoHhRIKD3+birK4FGp9UCjyEDhlMU/LjvCCfMf2+XvsNWSOMvkiyxpjfBXOn304hEPQliTM
-    S85DRtUEgx4Cxd9ergJlqycce6gJ0gKAD8LOUY6W3cIpDz7GqVwAc/9PSL6KoHEUh6vG6a8u
-    C4MiZduBbIveTuvg6ssUHcgA9hS7utuumN1RTvJI/arQIHQgqWJ7SfBTaflWjdefWROfCmSO
-    xQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAT0U9YrEr9wvxm7fiypSDWhnhQDst
-    uaKolGxPYp1m5OqMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WZnNE8PV/r7jqaHr
-    zOqvvKZNn5JYxJCHl/cO22HkjM+LC3BlsePRfEU4nVJ/awTDzVi4bHMaoP21SbbRvAP4KUYG
-    lZAfwZF6jQzN8J60SCFssIJXW4MY1QnXxrDjna74MQbd9uHXZaGT2cvhRs7reawctIXtX1s3
-    kTqM9YV+/wCpwD34W2dbMjp93Injd9sI5B+MqhHQPT6cjVRD78sNwNkBDRAACQQDBgECCwcA
-    BQ0OCgwIEAgAAAAAAAAAAGXNHQAAAAA=
+Ab+EThyFDLUilIm6Dm1VDcZ+6ivtOH5G77IrcdsCeFJ1avmPmO0NPDHzHB9FNQr4UYptrc+O6zi0r4sYg1s3KQABAAcPpSP6/XjGgrH6v7iCy7QQOeOQBPwglBAk9Jy6QyeSwSpPb+EUsfYZyL62JkOHBWY52pVBwq0oLK4uTwWtaNHTv3tz5xPtCaHjGkJYHJH/BA1HTzS7j/hQTPgHtfJEJzoHhRIKD3+birK4FGp9UCjyEDhlMU/LjvCCfMf2+XvsNWSOMvkiyxpjfBXOn304hEPQliTMS85DRtUEgx4Cxd9ergJlqycce6gJ0gKAD8LOUY6W3cIpDz7GqVwAc/9PSL6KoHEUh6vG6a8uC4MiZduBbIveTuvg6ssUHcgA9hS7utuumN1RTvJI/arQIHQgqWJ7SfBTaflWjdefWROfCmSOxQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAT0U9YrEr9wvxm7fiypSDWhnhQDstuaKolGxPYp1m5OqMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WZnNE8PV/r7jqaHrzOqvvKZNn5JYxJCHl/cO22HkjM+LC3BlsePRfEU4nVJ/awTDzVi4bHMaoP21SbbRvAP4KUYGlZAfwZF6jQzN8J60SCFssIJXW4MY1QnXxrDjna74MQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpwD34W2dbMjp93Injd9sI5B+MqhHQPT6cjVRD78sNwNkBDRAACQQDBgECCwcABQ0OCgwIEAgAAAAAAAAAAGXNHQAAAAA=
 
   Signature:
 
@@ -277,11 +271,21 @@ Usage: solsign [--help]
   Collectively these signing keys become available to the program to sign
   transactions.
 
-  After reading in private keys, solsign enters a loop where it waits to read
-  Base64 encoded transactions from standard input. After each encoded
-  transaction is read in, for any signatures not provided within the
-  transaction, if the key required for that signature was provided to solsign,
-  the transaction will be signed with that key.
+  After reading in private keys, solsign asks the user to supply a challenge
+  password which will be used to ensure that the correct user is signing
+  subsequent transactions.  Entering a password is highly recommended as it
+  will protect the user in case an intruder gains access to the command
+  line.
+
+  solsign then enters a loop where it waits to read Base64 encoded
+  transactions from standard input. After each encoded transaction is read
+  in, solsign displays its contents on stderr.  The user should verify them,
+  and use the resulting signature only if the transaction is acceptable.
+  Then, if there was a challenge password set, solsign will require the
+  user to supply that password before proceeding.
+  For any signatures not provided within the transaction, if the key
+  required for that signature was provided to solsign, the transaction will
+  be signed with that key.
 
   After all possible signatures are applied, if the transaction is still not
   completely signed, then the list of pubkeys which must still sign the

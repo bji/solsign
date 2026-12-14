@@ -39,10 +39,13 @@ fn usage_string() -> String
     \x20 line.\n\n\
     \x20 solsign then enters a loop where it waits to read Base64 encoded\n\
     \x20 transactions from standard input. After each encoded transaction is read\n\
-    \x20 in, if there was a challenge password set, solsign will require the user\n\
-    \x20 to supply that password before proceeding.  For any signatures not\n\
-    \x20 provided within the transaction, if the key required for that signature\n\
-    \x20 was provided to solsign, the transaction will be signed with that key.\n\n\
+    \x20 in, solsign displays its contents on stderr.  The user should verify them,\n\
+    \x20 and use the resulting signature only if the transaction is acceptable.\n\
+    \x20 Then, if there was a challenge password set, solsign will require the\n\
+    \x20 user to supply that password before proceeding.\n\
+    \x20 For any signatures not provided within the transaction, if the key\n\
+    \x20 required for that signature was provided to solsign, the transaction will\n\
+    \x20 be signed with that key.\n\n\
     \x20 After all possible signatures are applied, if the transaction is still not\n\
     \x20 completely signed, then the list of pubkeys which must still sign the\n\
     \x20 transaction is printed, along with the Base64 encoded version of the\n\
@@ -201,17 +204,90 @@ fn generate_seed_from_seed_phrase_and_passphrase(
     seed
 }
 
+// Prints bytes as Base64, all on one line and not indented, so that it can be copied and pasted into programs that do
+// not accept whitespace, such as Solana Explorer
 fn print_base64(bytes : &[u8])
 {
-    let b = base64::encode(&bytes);
-    for idx in (0..b.len()).step_by(72) {
-        let end = std::cmp::min(idx + 72, b.len());
-        println!("    {}", &b[idx..end]);
-    }
+    println!("{}", base64::encode(bytes));
 }
 
 impl Transaction
 {
+    // Writes to stderr everything that the transaction holds, for the user to examine before using its signature.
+    // Nothing is interpreted: the data of each instruction is shown as hexadecimal bytes.  keys are the keys available
+    // to sign with, by base-58 encoded public key.
+    //
+    // This is written to stderr so that what is written to stdout remains just the results.
+    pub fn display(
+        &self,
+        keys : &HashMap<String, ed25519_dalek::Keypair>
+    )
+    {
+        eprintln!("\n  Transaction:\n");
+        eprintln!("    Fee payer:        {}", self.signed_read_write_addresses[0].pubkey);
+        eprintln!("    Recent blockhash: {}", match &self.recent_blockhash {
+            Some(blockhash) => bs58::encode(blockhash.0).into_string(),
+            None => "None".to_string()
+        });
+
+        eprintln!("\n    Signers:");
+        for s in self.signed_read_write_addresses.iter().chain(&self.signed_read_only_addresses) {
+            let status = if s.signature.is_some() {
+                "signature already present, not verified"
+            }
+            else if keys.contains_key(&s.pubkey.to_string()) {
+                "to be signed now"
+            }
+            else {
+                "key not available"
+            };
+            eprintln!("      {} ({})", s.pubkey, status);
+        }
+
+        for (i, instruction) in self.instructions.iter().enumerate() {
+            eprintln!("\n    Instruction {} of {}:", i + 1, self.instructions.len());
+            eprintln!("      Program: {}", instruction.program_address);
+
+            eprintln!("      Accounts: {}", instruction.addresses.len());
+            for (j, (address, is_signed, is_read_write)) in instruction.addresses.iter().enumerate() {
+                eprintln!(
+                    "        {}. {} ({}{})",
+                    j + 1,
+                    address,
+                    if *is_read_write { "writable" } else { "read only" },
+                    if *is_signed { ", signer" } else { "" }
+                );
+            }
+
+            eprintln!("      Data: {} bytes", instruction.data.len());
+            for row in instruction.data.chunks(16) {
+                eprintln!("        {}", row.iter().map(|b| format!("{:02x}", b)).collect::<Vec<String>>().join(" "));
+            }
+        }
+
+        // An address can be listed by a transaction without being used by any of its instructions.  This has little
+        // effect, but is shown so that nothing that the transaction holds is hidden.  The fee payer, which is always
+        // the first address, and the other signers have already been shown.
+        let unused : Vec<&Address> = self
+            .unsigned_read_write_addresses
+            .iter()
+            .chain(&self.unsigned_read_only_addresses)
+            .filter(|a| {
+                !self
+                    .instructions
+                    .iter()
+                    .any(|i| (i.program_address == **a) || i.addresses.iter().any(|(address, _, _)| address == *a))
+            })
+            .collect();
+
+        if unused.len() > 0 {
+            eprintln!("\n    Addresses not used by any instruction:");
+            for address in unused {
+                eprintln!("      {}", address);
+            }
+        }
+    }
+
     pub fn decode(r : &mut dyn std::io::Read) -> Result<Self, Option<String>>
     {
         let signatures_count = Self::decode_compact_u16(r)?;
@@ -972,6 +1048,13 @@ fn main()
                                 std::process::exit(-1);
                             });
 
+                            // Show the user what is being signed.  It is signed without asking, so it is up to the user
+                            // to examine it before using the result.
+                            decoded_tx.display(&keys);
+
+                            eprintln!("\n  IMPORTANT: Verify the transaction contents shown above.  Use the signature");
+                            eprintln!("  or signed transaction below only if the transaction is acceptable to you.");
+
                             if password.len() > 0 {
                                 println!("\n");
                                 let mut attempts = 0;
@@ -1053,8 +1136,8 @@ fn main()
                     }
                 },
 
-                // Not valid Base64, or not yet, since a line can end part way through a group of 4 characters.  Continue
-                // reading lines; a blank line discards the input.
+                // Not valid Base64, or not yet, since a line can end part way through a group of 4 characters.
+                // Continue reading lines; a blank line discards the input.
                 Err(_) => ()
             }
         }
