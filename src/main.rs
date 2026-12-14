@@ -203,22 +203,18 @@ const EMPTY_SIGNATURE_BYTES : [u8; 64] = [0_u8; 64];
 // keypair_from_seed_and_derivation_path
 // bip32_derived_keypair
 // generate_seed_from_seed_phrase_and_passphrase
-fn keypair_from_seed(seed : &[u8]) -> Result<ed25519_dalek::Keypair, String>
+fn keypair_from_seed(seed : &[u8]) -> Result<ed25519_dalek::SigningKey, String>
 {
-    if seed.len() < ed25519_dalek::SECRET_KEY_LENGTH {
-        return Err("Seed is too short".to_string());
-    }
-    let secret =
-        ed25519_dalek::SecretKey::from_bytes(&seed[..ed25519_dalek::SECRET_KEY_LENGTH]).map_err(|e| e.to_string())?;
-    let public = ed25519_dalek::PublicKey::from(&secret);
-    let dalek_keypair = ed25519_dalek::Keypair { secret, public };
-    Ok(dalek_keypair)
+    // Only the first 32 bytes of the seed are used
+    let secret : &[u8; ed25519_dalek::SECRET_KEY_LENGTH] =
+        seed.first_chunk().ok_or("Seed is too short".to_string())?;
+    Ok(ed25519_dalek::SigningKey::from_bytes(secret))
 }
 
 fn keypair_from_seed_and_derivation_path(
     seed : &[u8],
     derivation_path : derivation_path::DerivationPath
-) -> Result<ed25519_dalek::Keypair, String>
+) -> Result<ed25519_dalek::SigningKey, String>
 {
     bip32_derived_keypair(seed, derivation_path).map_err(|err| err.to_string().into())
 }
@@ -226,13 +222,12 @@ fn keypair_from_seed_and_derivation_path(
 fn bip32_derived_keypair(
     seed : &[u8],
     derivation_path : derivation_path::DerivationPath
-) -> Result<ed25519_dalek::Keypair, String>
+) -> Result<ed25519_dalek::SigningKey, String>
 {
-    let extended = ed25519_dalek_bip32::ExtendedSecretKey::from_seed(seed)
+    let extended = ed25519_dalek_bip32::ExtendedSigningKey::from_seed(seed)
         .and_then(|extended| extended.derive(&derivation_path))
         .map_err(|e| e.to_string())?;
-    let extended_public_key = extended.public_key();
-    Ok(ed25519_dalek::Keypair { secret : extended.secret_key, public : extended_public_key })
+    Ok(extended.signing_key)
 }
 
 fn generate_seed_from_seed_phrase_and_passphrase(
@@ -251,9 +246,9 @@ fn generate_seed_from_seed_phrase_and_passphrase(
 }
 
 // Returns the base-58 encoded public key of keypair
-fn public_key_string(keypair : &ed25519_dalek::Keypair) -> String
+fn public_key_string(keypair : &ed25519_dalek::SigningKey) -> String
 {
-    bs58::encode(keypair.public.to_bytes()).into_string()
+    bs58::encode(keypair.verifying_key().to_bytes()).into_string()
 }
 
 // How many accounts of each kind of wallet keys are derived for
@@ -271,7 +266,7 @@ const DERIVED_ACCOUNTS_COUNT : u32 = 100;
 //    m/44'/501'/0'/N'     Not known to be common, but previous versions of solsign offered these
 //
 // The first key returned is m/44'/501'/0'/0', which is the first account of most wallets.
-fn derive_keypairs(seed : &[u8]) -> Result<Vec<ed25519_dalek::Keypair>, String>
+fn derive_keypairs(seed : &[u8]) -> Result<Vec<ed25519_dalek::SigningKey>, String>
 {
     let mut paths = vec![vec![44, 501, 0, 0], vec![44, 501]];
 
@@ -336,7 +331,7 @@ impl Transaction
     // This is written to stderr so that what is written to stdout remains just the results.
     pub fn display(
         &self,
-        keys : &HashMap<String, ed25519_dalek::Keypair>,
+        keys : &HashMap<String, ed25519_dalek::SigningKey>,
         removed : &[Pubkey]
     )
     {
@@ -682,8 +677,8 @@ impl Transaction
 
         for s in self.signed_read_write_addresses.iter_mut().chain(self.signed_read_only_addresses.iter_mut()) {
             if let Some(signature) = s.signature {
-                let valid = ed25519_dalek::PublicKey::from_bytes(&s.pubkey.0)
-                    .and_then(|p| p.verify_strict(&self.message, &ed25519_dalek::Signature::from_bytes(&signature)?))
+                let valid = ed25519_dalek::VerifyingKey::from_bytes(&s.pubkey.0)
+                    .and_then(|p| p.verify_strict(&self.message, &ed25519_dalek::Signature::from_bytes(&signature)))
                     .is_ok();
 
                 if !valid {
@@ -909,7 +904,7 @@ fn main()
     let mut no_prompt = false;
 
     // This is a map from base-58 encoded public key to key
-    let mut keys = HashMap::<String, ed25519_dalek::Keypair>::new();
+    let mut keys = HashMap::<String, ed25519_dalek::SigningKey>::new();
 
     // Lines describing the keys provided thus far, to show to the user
     let mut key_descriptions = Vec::<String>::new();
@@ -957,17 +952,28 @@ fn main()
             })
             .collect();
 
-        let dalek_keypair = ed25519_dalek::Keypair::from_bytes(private_key_bytes.as_slice()).unwrap_or_else(|e| {
+        // A key file holds the 32 bytes of the private key followed by the 32 bytes of its public key
+        let private_key_bytes : [u8; ed25519_dalek::KEYPAIR_LENGTH] =
+            private_key_bytes.try_into().unwrap_or_else(|v : Vec<u8>| {
+                eprintln!(
+                    "\nERROR: Invalid private key file {}: expected {} bytes, got {}\n",
+                    key_file,
+                    ed25519_dalek::KEYPAIR_LENGTH,
+                    v.len()
+                );
+                std::process::exit(-1);
+            });
+
+        let (private_half, public_half) = private_key_bytes.split_at(ed25519_dalek::SECRET_KEY_LENGTH);
+
+        let dalek_keypair = keypair_from_seed(private_half).unwrap_or_else(|e| {
             eprintln!("\nERROR: Invalid private key file {}: {}\n", key_file, e);
             std::process::exit(-1);
         });
 
-        // A key file holds the private key followed by its public key, but nothing so far has checked that they belong
-        // together.  If they do not, then the signatures made would not be valid, and worse, signing the same message
-        // with different public keys can reveal the private key.
-        let derived_public_key = ed25519_dalek::PublicKey::from(&dalek_keypair.secret);
-
-        if derived_public_key.to_bytes() != dalek_keypair.public.to_bytes() {
+        // The public key is computed from the private key, so the one in the file is not needed.  But if they differ,
+        // then the file is corrupt or has been altered, and should not be trusted.
+        if dalek_keypair.verifying_key().to_bytes() != public_half {
             eprintln!(
                 "\nERROR: Invalid private key file {}: its public key does not match its private key\n",
                 key_file
