@@ -76,7 +76,9 @@ transactions.
 
 solsign then enters a loop in which it reads Base64 encoded transactions from standard input, signs them, and prints results to standard output.  It stops after a single transaction if the `--no-prompt` command line argument was given, otherwise loops continuing to wait for and process transactions until standard input ends.
 
-A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.
+A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.  Only legacy transactions are supported; versioned (v0) transactions are rejected.
+
+Errors are printed to standard error.  With `--no-prompt`, the exit status is zero only if a transaction was processed, which includes one that still needs the signatures of others.  Without it, the exit status is zero only if no input was rejected.
 
 When a transaction is input, solsign displays everything that it holds: its fee payer, recent blockhash, and signers, and the program, accounts, and data of each instruction.  The data is shown as hexadecimal bytes, since solsign does not know what each program's instructions mean.  The transaction is displayed on standard error, so that standard output has only the results.
 
@@ -296,6 +298,9 @@ Usage: solsign [--help]
 
   If after signing, the transaction is completely signed, then the signature
   of the transaction is printed.
+
+  Errors are printed to stderr. The exit status is zero only if no input
+  was rejected or, with --no-prompt, if a transaction was processed.
 ```
 
 # License #

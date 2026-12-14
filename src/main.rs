@@ -51,7 +51,9 @@ fn usage_string() -> String
     \x20 transaction is printed, along with the Base64 encoded version of the\n\
     \x20 partially signed transaction is printed, ready for further signing.\n\n\
     \x20 If after signing, the transaction is completely signed, then the signature\n\
-    \x20 of the transaction is printed.\n".to_string()
+    \x20 of the transaction is printed.\n\n\
+    \x20 Errors are printed to stderr. The exit status is zero only if no input\n\
+    \x20 was rejected or, with --no-prompt, if a transaction was processed.\n".to_string()
 }
 
 // This comes from solana validator code base, which requires all transactions to fit inside an IPV4 UDP packet
@@ -213,6 +215,28 @@ fn print_base64(bytes : &[u8])
     println!("{}", base64::encode(bytes));
 }
 
+// Ends the program after a failure to read a line typed at the terminal by the user.  End of input is the user choosing
+// to quit, which is not an error; anything else, such as there being no terminal, is.
+fn exit_on_terminal_error(e : std::io::Error) -> !
+{
+    if e.kind() == std::io::ErrorKind::UnexpectedEof {
+        println!("\n");
+        std::process::exit(0);
+    }
+
+    eprintln!("\nERROR: Failed to read from terminal: {}\n", e);
+    std::process::exit(-1);
+}
+
+// Returns a description of why tx, which is Base64 input that does not (yet) hold a complete transaction, does not
+fn describe_incomplete(tx : &str) -> String
+{
+    match base64::decode(tx) {
+        Ok(_) => "the transaction is incomplete".to_string(),
+        Err(e) => format!("the transaction is incomplete, or is not valid Base64 ({})", e)
+    }
+}
+
 impl Transaction
 {
     // Writes to stderr everything that the transaction holds, for the user to examine before using its signature.
@@ -321,12 +345,21 @@ impl Transaction
 
         Self::read(r, &mut buf[0..3])?;
 
+        // A legacy transaction's message begins with its count of signed addresses, which is always less than 128.  Any
+        // other version of transaction has the high bit set here, with the version number in the remaining bits.
+        if (buf[0] & 0x80) == 0x80 {
+            return Err(Some(format!(
+                "Version {} transactions are not supported, only legacy transactions",
+                buf[0] & !0x80
+            )));
+        }
+
         let total_signed_address_count = buf[0] as u16;
 
         if total_signed_address_count > (MAXIMUM_ADDRESSES_COUNT as u16) {
             return Err(Some(format!(
-                "Too many signatures supplied: expected at most {}, got {}",
-                total_signed_address_count, MAXIMUM_ADDRESSES_COUNT
+                "Too many signed addresses: expected at most {}, got {}",
+                MAXIMUM_ADDRESSES_COUNT, total_signed_address_count
             )));
         }
 
@@ -897,10 +930,7 @@ fn main()
 
             let mnemonic =
                 rpassword::prompt_password("\n  Enter mnemonic seed words of next key, or press ENTER to continue: ")
-                    .unwrap_or_else(|_| {
-                        println!("\n");
-                        std::process::exit(0);
-                    });
+                    .unwrap_or_else(|e| exit_on_terminal_error(e));
 
             if mnemonic.len() == 0 {
                 break;
@@ -910,10 +940,7 @@ fn main()
 
             let passphrase =
                 rpassword::prompt_password("\n  Enter passphrase seed, or press ENTER for no passphrase: ")
-                    .unwrap_or_else(|_| {
-                        println!("\n");
-                        std::process::exit(0);
-                    });
+                    .unwrap_or_else(|e| exit_on_terminal_error(e));
 
             let seed = generate_seed_from_seed_phrase_and_passphrase(&mnemonic, &passphrase);
 
@@ -959,8 +986,9 @@ fn main()
                 let _ = std::io::stdout().flush();
 
                 let mut line = "".to_string();
-                std::io::stdin().read_line(&mut line).unwrap_or_else(|_| {
-                    std::process::exit(0);
+                std::io::stdin().read_line(&mut line).unwrap_or_else(|e| {
+                    eprintln!("\nERROR: Failed to read selection: {}\n", e);
+                    std::process::exit(-1);
                 });
 
                 if line.len() == 0 {
@@ -1012,11 +1040,11 @@ fn main()
             "  Enter a password to be challenged with before each transaction is signed\n  or press ENTER for no \
              signing challenge password: "
         )
-        .unwrap_or_else(|_| {
-            println!("\n");
-            std::process::exit(0);
-        })
+        .unwrap_or_else(|e| exit_on_terminal_error(e))
     };
+
+    // Set once any input has been rejected, so that the exit status shows it
+    let mut rejected = false;
 
     loop {
         println!("\n  Enter Base64 encoded transaction:\n");
@@ -1025,14 +1053,24 @@ fn main()
         let mut tx = "".to_string();
         loop {
             let mut line = "".to_string();
-            std::io::stdin().read_line(&mut line).unwrap_or_else(|_| {
-                println!("\n");
-                std::process::exit(0);
+            std::io::stdin().read_line(&mut line).unwrap_or_else(|e| {
+                eprintln!("\nERROR: Failed to read transaction: {}.  Nothing was signed.\n", e);
+                std::process::exit(-1);
             });
 
+            // End of input
             if line.len() == 0 {
+                if tx.len() > 0 {
+                    eprintln!("\nERROR: Input ended, but {}.  Nothing was signed.\n", describe_incomplete(&tx));
+                    std::process::exit(-1);
+                }
+                // With no_prompt, the program ends after it has signed a transaction, so it never did
+                if no_prompt {
+                    eprintln!("\nERROR: Input ended without a transaction to sign.  Nothing was signed.\n");
+                    std::process::exit(-1);
+                }
                 println!("\n");
-                std::process::exit(0);
+                std::process::exit(if rejected { -1 } else { 0 });
             }
 
             line.retain(|c| !c.is_whitespace());
@@ -1042,9 +1080,10 @@ fn main()
             // a transaction that the user never intended to sign.
             if line.len() == 0 {
                 if tx.len() > 0 {
-                    eprintln!("  Incomplete or invalid transaction discarded.  Nothing was signed.");
+                    eprintln!("  Transaction discarded: {}.  Nothing was signed.", describe_incomplete(&tx));
                     eprintln!("\n  Enter the entire transaction again.\n");
                     tx.clear();
+                    rejected = true;
                 }
                 continue;
             }
@@ -1070,6 +1109,7 @@ fn main()
                             );
                             eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
                             tx.clear();
+                            rejected = true;
                         },
 
                         // If a completely decoded transaction was found, sign it
@@ -1102,9 +1142,9 @@ fn main()
                                         (5 - attempts),
                                         if attempts == 4 { "" } else { "s" }
                                     );
-                                    let password_attempt = rpassword::prompt_password(prompt).unwrap_or_else(|_| {
-                                        println!("\n");
-                                        std::process::exit(0);
+                                    let password_attempt = rpassword::prompt_password(prompt).unwrap_or_else(|e| {
+                                        eprintln!("\n  Password not entered: {}.  Nothing was signed.\n", e);
+                                        std::process::exit(-1);
                                     });
 
                                     if password_attempt == password {
@@ -1113,8 +1153,8 @@ fn main()
                                     }
 
                                     if attempts == 4 {
-                                        println!("\n  Password challenge failed.\n");
-                                        std::process::exit(0);
+                                        eprintln!("\n  Password challenge failed.  Nothing was signed.\n");
+                                        std::process::exit(-1);
                                     }
 
                                     attempts += 1;
@@ -1160,14 +1200,22 @@ fn main()
                                         print_base64(&encoded_tx);
                                     }
                                 },
-                                Err(e) => eprintln!("\n{}\n", e)
+                                Err(e) => {
+                                    eprintln!("\nERROR: Failed to encode signed transaction: {}\n", e);
+                                    std::process::exit(-1);
+                                }
                             }
 
                             break;
                         },
 
-                        // If an error occurred, then input was bad; break the loop to get the next tx
-                        Err(Some(_)) => break,
+                        // The input cannot be a transaction, no matter what follows it
+                        Err(Some(e)) => {
+                            eprintln!("\n  Transaction discarded: {}.  Nothing was signed.", e);
+                            eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
+                            tx.clear();
+                            rejected = true;
+                        },
 
                         // The only other possibility is Err(None) => incomplete data, so continue reading lines
                         Err(None) => ()
