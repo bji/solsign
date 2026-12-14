@@ -21,7 +21,15 @@ solsign supports a few common workflows:
 
 # A Note About Security #
 
-**solsign is secure**.  It reads keypairs used for signing transactions, but does not output any sensitive information, including any aspect of private keys, nor does it write to any place other than the standard output.  And what it writes to standard output is completely secure, freely shareable information: encoded transactions as they would be sent over the network to solana validators for execution, plus the fee payer signature of those transactions, which is also used as the transaction id by the solana network.  Obviously transaction ids are not sensitive information as they are displayed and used all over the place.  To reiterate: **solsign never prints or transmits any sensitive information of any kind**.
+solsign reads keypairs used for signing transactions, but does not output any sensitive information, including any aspect of private keys, nor does it write to any place other than the standard output, the standard error, and the terminal.  What it writes is freely shareable information: the contents of transactions, encoded transactions as they would be sent over the network to solana validators for execution, and the signatures of those transactions, which are also used as transaction ids by the solana network.  solsign makes no network connections.
+
+solsign also protects the secrets that it has to hold in memory:
+
+- Mnemonic seed words, passphrases, and the contents of key files are wiped from memory once the keys have been derived from them.  The keys themselves, and the challenge password, have to be kept for as long as solsign is running.
+- On Linux and Mac OS X, solsign does not write its memory to a file if it crashes.
+- On Linux, solsign prevents its memory from being read by other programs of the same user, and from being swapped to disk.  The latter needs a limit on locked memory (`ulimit -l`) of at least 8192; solsign prints a warning if the limit is lower.
+
+**No program can protect your keys on a computer that is not itself secure.**  solsign cannot protect against software that records what you type, against anyone with administrator access, or against hibernation, which writes all memory to disk.  Wiping memory also cannot be guaranteed to remove every trace.  The best protection is to run solsign on a computer that is never connected to a network, as described below, with an encrypted disk.
 
 After solsign has started up, the user can delete any key files used as input since solsign only reads them on start-up.  Please be careful, never delete the last copy of your keys!
 

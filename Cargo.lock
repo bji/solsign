@@ -325,9 +325,11 @@ dependencies = [
  "ed25519-dalek",
  "ed25519-dalek-bip32",
  "hmac",
+ "libc",
  "pbkdf2",
  "rpassword",
  "sha2",
+ "zeroize",
 ]
 
 [[package]]

@@ -1,5 +1,6 @@
 use ed25519_dalek::Signer;
 use std::collections::HashMap;
+use zeroize::Zeroize;
 
 /**
  * Accepts Base64 encoded Solana transactions.
@@ -243,6 +244,105 @@ fn generate_seed_from_seed_phrase_and_passphrase(
     let mut seed = vec![0u8; PBKDF2_BYTES];
     pbkdf2::pbkdf2::<hmac::Hmac<sha2::Sha512>>(seed_phrase.as_bytes(), salt.as_bytes(), PBKDF2_ROUNDS, &mut seed);
     seed
+}
+
+// Protection of secrets in memory -------------------------------------------------------------------------------------
+//
+// The secrets that solsign handles are the mnemonics, passphrases, and seeds that keys are derived from; the contents
+// of key files; the keys; and the challenge password.  The keys and challenge password are needed for as long as
+// solsign runs.  The others are only needed briefly, and mnemonics are the most valuable of all: a mnemonic gives
+// access to every account of a wallet, where a key gives access to only one.  So the others are wiped from memory once
+// they have been used:
+//
+// - WipingAllocator wipes all memory on the heap when it is freed.  This includes the copies made by libraries, and
+//   those left behind when a String or Vec grows, which could not be wiped otherwise.
+// - wipe_stack wipes what function calls that have returned left on the stack.
+//
+// And protect_memory asks the operating system to keep the memory of solsign away from the disk and other programs.
+//
+// None of this protects against a user with administrator privileges, or against hibernation, which writes all memory
+// to disk.
+
+// Allocates memory as the standard allocator does, but overwrites it with zeroes before freeing it.  realloc is not
+// implemented here because its default implementation, which is to allocate, copy, and free, then wipes the old memory.
+struct WipingAllocator;
+
+unsafe impl std::alloc::GlobalAlloc for WipingAllocator
+{
+    unsafe fn alloc(
+        &self,
+        layout : std::alloc::Layout
+    ) -> *mut u8
+    {
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(
+        &self,
+        ptr : *mut u8,
+        layout : std::alloc::Layout
+    )
+    {
+        unsafe {
+            // Any of the memory may never have been written to, hence MaybeUninit.  Unlike an ordinary write to memory
+            // that is about to be freed, zeroize is never optimized away.
+            std::slice::from_raw_parts_mut(ptr as *mut std::mem::MaybeUninit<u8>, layout.size()).zeroize();
+            std::alloc::System.dealloc(ptr, layout)
+        }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR : WipingAllocator = WipingAllocator;
+
+// Overwrites with zeroes the part of the stack beyond that of the caller, where functions that the caller has called
+// left their local variables.  This must not be inlined, or it would use the caller's part of the stack instead.
+#[inline(never)]
+fn wipe_stack()
+{
+    // Much more than is used by any of the functions that handle secrets
+    let mut unused = [0_u8; 128 * 1024];
+    unused.zeroize();
+    std::hint::black_box(&unused);
+}
+
+// Asks the operating system to keep the memory of this program from being written to disk or read by other programs, as
+// far as each operating system allows.  Must be called before any secrets are read.
+fn protect_memory()
+{
+    // Do not write memory to a file if the program crashes
+    #[cfg(unix)]
+    unsafe {
+        let limit = libc::rlimit { rlim_cur : 0, rlim_max : 0 };
+        if libc::setrlimit(libc::RLIMIT_CORE, &limit) != 0 {
+            eprintln!("\nWARNING: Failed to disable core dumps: {}", std::io::Error::last_os_error());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    unsafe {
+        // Do not let other programs of the same user read memory, through /proc or as a debugger does.  This also
+        // disables core dumps that are sent to a program, which the limit above does not.
+        if libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) != 0 {
+            eprintln!(
+                "\nWARNING: Failed to prevent other programs from reading memory: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+
+        // Do not swap memory to disk.  This includes memory that is allocated later, and allocating any beyond the
+        // limit on locked memory would then fail, ending the program.  So only do this if the limit is well above what
+        // solsign needs, which is less than 4 MB.
+        const REQUIRED_LIMIT : libc::rlim_t = 8 * 1024 * 1024;
+        let mut limit = libc::rlimit { rlim_cur : 0, rlim_max : 0 };
+        if (libc::getrlimit(libc::RLIMIT_MEMLOCK, &mut limit) != 0) ||
+            (limit.rlim_cur < REQUIRED_LIMIT) ||
+            (libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0)
+        {
+            eprintln!("\nWARNING: Memory cannot be locked, so secrets could be written to swap space on disk.");
+            eprintln!("To avoid this, raise the limit on locked memory (ulimit -l) to at least 8192.");
+        }
+    }
 }
 
 // Returns the base-58 encoded public key of keypair
@@ -901,6 +1001,8 @@ impl Transaction
 
 fn main()
 {
+    protect_memory();
+
     let mut no_prompt = false;
 
     // This is a map from base-58 encoded public key to key
@@ -938,31 +1040,32 @@ fn main()
             std::process::exit(-1);
         });
 
-        // Strip whitespace and [ and ], split by , and then parse bytes
-        let private_key_bytes : Vec<u8> = contents
-            .replace(" ", "")
-            .replace("[", "")
-            .replace("]", "")
-            .split(",")
-            .map(|s| {
-                u8::from_str_radix(s, 10).unwrap_or_else(|e| {
-                    eprintln!("\nERROR: Invalid key file value {}: {}\n", key_file, e);
-                    std::process::exit(-1);
-                })
-            })
-            .collect();
+        // A key file holds the 32 bytes of the private key followed by the 32 bytes of its public key, as decimal
+        // numbers separated by commas, within [ and ].  These are wiped when they go out of scope.
+        let mut private_key_bytes = zeroize::Zeroizing::new([0_u8; ed25519_dalek::KEYPAIR_LENGTH]);
+        let mut count = 0;
 
-        // A key file holds the 32 bytes of the private key followed by the 32 bytes of its public key
-        let private_key_bytes : [u8; ed25519_dalek::KEYPAIR_LENGTH] =
-            private_key_bytes.try_into().unwrap_or_else(|v : Vec<u8>| {
-                eprintln!(
-                    "\nERROR: Invalid private key file {}: expected {} bytes, got {}\n",
-                    key_file,
-                    ed25519_dalek::KEYPAIR_LENGTH,
-                    v.len()
-                );
+        for value in contents.split(',') {
+            let value = value.trim_matches(|c : char| c.is_whitespace() || (c == '[') || (c == ']'));
+            let byte = u8::from_str_radix(value, 10).unwrap_or_else(|e| {
+                eprintln!("\nERROR: Invalid key file value {}: {}\n", key_file, e);
                 std::process::exit(-1);
             });
+            if count < private_key_bytes.len() {
+                private_key_bytes[count] = byte;
+            }
+            count += 1;
+        }
+
+        if count != private_key_bytes.len() {
+            eprintln!(
+                "\nERROR: Invalid private key file {}: expected {} bytes, got {}\n",
+                key_file,
+                private_key_bytes.len(),
+                count
+            );
+            std::process::exit(-1);
+        }
 
         let (private_half, public_half) = private_key_bytes.split_at(ed25519_dalek::SECRET_KEY_LENGTH);
 
@@ -987,6 +1090,8 @@ fn main()
             key_descriptions.push(public_key);
         }
     }
+
+    wipe_stack();
 
     // If no-prompt, don't read keys in from stdin
     if !no_prompt {
@@ -1033,6 +1138,9 @@ fn main()
             for keypair in keypairs {
                 keys.entry(public_key_string(&keypair)).or_insert(keypair);
             }
+
+            // The mnemonic, passphrase, and seed are on the heap, and so are wiped as they go out of scope here
+            wipe_stack();
         }
     }
 
