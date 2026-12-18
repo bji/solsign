@@ -12,14 +12,13 @@ instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 0
 --- stdout
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-  Transaction discarded: it is too long; the most that Solana accepts is 1232 bytes, which is 1644 characters of Base64.  Nothing was signed.
+  Transaction 1 rejected: it is too long; the most that Solana accepts is 1232 bytes, which is 1644 characters of Base64.
+  The rest of it, up to the next blank line, is skipped.
 
-  Press ENTER, then enter the entire transaction again.
 
-
-ERROR: Input ended without a transaction to sign.  Nothing was signed.
+ERROR: The transaction was rejected.  Nothing was signed.
 

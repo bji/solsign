@@ -12,20 +12,6 @@ instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 0
 BASE64_OF_TRANSFER
 --- status
 0
---- stdout
-
-
-  Enter Base64 encoded transaction:
-
-
-  Transaction is complete:
-
-BASE64_OF_TRANSFER_SIGNED_BY_PAYER
-
-  Signature:
-
-   SIGNATURE_OF_TRANSFER_BY_PAYER
-
 --- stderr
 
   Transaction:
@@ -47,3 +33,17 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER
 
   IMPORTANT: Verify the transaction contents shown above.  Use the signature
   or signed transaction below only if the transaction is acceptable to you.
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+
+  Transaction is complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+  Signature:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+

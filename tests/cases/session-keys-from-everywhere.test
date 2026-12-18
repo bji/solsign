@@ -21,9 +21,11 @@ wait to continue:
 secret 
 wait signing challenge password:
 secret 
-wait encoded transaction:
+wait two blank lines:
 type BASE64_OF_TRANSFER
-wait encoded transaction:
+type 
+type 
+wait two blank lines:
 end
 --- status
 0
@@ -54,12 +56,14 @@ end
 
   Enter mnemonic seed words of next key, or press ENTER to continue:\x20
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:\x20
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 BASE64_OF_TRANSFER
+
+
 
   Transaction:
 
@@ -91,7 +95,7 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER_AND_WALLET_1_AND_WALLET_2
 
    SIGNATURE_OF_TRANSFER_BY_PAYER
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
 

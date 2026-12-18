@@ -12,9 +12,13 @@ BASE58_OF_TRANSFER
 --- stdout
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-ERROR: Input ended, but the transaction is incomplete, or is not valid Base64 (Encoded text cannot have a 6-bit remainder.).  Nothing was signed.
+  Transaction 1 rejected: Too many signatures in transaction: expected at most 18, got 13278.
+  The rest of it, up to the next blank line, is skipped.
+
+
+ERROR: The transaction was rejected.  Nothing was signed.
 

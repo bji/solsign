@@ -13,9 +13,9 @@ also outputs the signature of the transaction if the transaction is now complete
 
 solsign supports a few common workflows:
 
-1. **Signing a single-signer transaction**: this is accomplished by passing the `--no-prompt` argument to solsign, along with the path to a key file.  solsign reads a transaction to sign from standard input, then signs it and outputs the signed version.
+1. **Signing a single-signer transaction**: this is accomplished by passing the `--no-prompt` argument to solsign, along with the path to a key file.  solsign reads a transaction to sign from standard input, or a batch of several, then signs them and outputs the signed versions.
 
-2. **Repeatedly signing single-signer transactions**: this is accomplished by passing the path to a key file to solsign on the command-line, **or** inputting the mnemonic and passphrase to solsign after it has started up.  After that, solsign will read transactions from standard input, sign them, and write the signatures to standard output, continuing to do so until the user ends the input.  This would be useful for repeated off-line signing of many transactions using the same signing key.
+2. **Repeatedly signing single-signer transactions**: this is accomplished by passing the path to a key file to solsign on the command-line, **or** inputting the mnemonic and passphrase to solsign after it has started up.  After that, solsign will read transactions from standard input, sign them, and write the signatures to standard output, continuing to do so until the user ends the input.  Many transactions can be pasted in at once, as a batch, and are then signed together.  This would be useful for repeated off-line signing of many transactions using the same signing key.
 
 3. **Performing a multi-signer operation**: in this use case, a single transaction requires the signatures of many parties.  The unsigned transaction is first passed through one instance of solsign providing one key to use to sign the transaction.  The resulting partially signed transaction can be sent to the next signer, who will use solsign similarly to provide their signature.  This can be repeated numerous times until the transaction has been completely signed by all parties, at which point solsign will print out the completely signed transaction as well as its signature.
 
@@ -56,7 +56,7 @@ To run the tests of solsign, use `cargo test --release`.  See [tests/README.md](
 
 `solsign --help` will show brief help text describing its usage.
 
-Pass the `--no-prompt` command line option to cause solsign to skip the "reading keys from standard input" step and to exit after a single transaction has been read in and processed.
+Pass the `--no-prompt` command line option to cause solsign to skip the "reading keys from standard input" step and to exit after a single batch of transactions has been read in and processed.
 
 Options can be given in any position.  All arguments besides `--help` and `--no-prompt` are paths to key files which will be read in and used to sign transactions.
 
@@ -86,30 +86,34 @@ N is the number of the account, starting from 0.  The first 100 accounts are der
 
 After keys have been input, solscan prompts the user to enter a challenge password with this text:
 
-`  Enter a password to be challenged with before each transaction is signed
+`  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:`
 
-The user may enter a password which they then must re-enter before any transaction will be signed by solsign.  **Note**
+The user may enter a password which they then must re-enter before any transaction will be signed by solsign: once for each batch of transactions.  **Note**
 that the password will not be visible when typed at any point.  Entering a challenge password is **highly recommended**
 as it protects the user from an intruder who could gain access to the command line and sign transactions using the
 user's keys.  The intruder will not know the challenge password that was entered and thus will be unable to sign any
 transactions.
 
-solsign then enters a loop in which it reads Base64 encoded transactions from standard input, signs them, and prints results to standard output.  It stops after a single transaction if the `--no-prompt` command line argument was given, otherwise loops continuing to wait for and process transactions until standard input ends.
+solsign then enters a loop in which it reads batches of Base64 encoded transactions from standard input, signs them, and prints results to standard output.  It stops after a single batch if the `--no-prompt` command line argument was given, otherwise loops continuing to wait for and process batches until standard input ends.
 
-A transaction may be split over several lines.  If nothing happens after a transaction is entered, then it is incomplete or invalid: press ENTER on a blank line to discard it, and then enter the entire transaction again.  A transaction that is followed by any extra data is rejected, and is not signed.  Legacy and version 0 transactions are supported, of up to 1232 bytes, which is the most that Solana accepts.
+A batch is one or more transactions, separated by blank lines, and ended by two blank lines in a row, or by the end of input.  So to sign a single transaction, enter it and then press ENTER twice more; to sign many, paste them all in at once, separated by blank lines, and then do the same.  The blank lines between transactions are optional: transactions can also be on consecutive lines, or even run together with nothing between them, since solsign can tell from what each transaction holds where it ends.  The one exception is a transaction whose Base64 ends part way through a group of 4 characters, without the `=` padding that most programs add, followed by another on the same line: then it cannot be told apart from a transaction followed by extra bytes, and is rejected.  Blank lines between transactions are still worth using, since they show solsign where each must end, so that a transaction with its end missing is rejected rather than joined to the next one.  Blank lines before the first transaction of a batch are ignored.
+
+A transaction may be split over several lines.  If a blank line follows a transaction that is incomplete or invalid, then it is rejected.  A transaction that is followed by any extra data, or that is invalid in any other way, is rejected too, and then whatever lines follow it, up to the next blank line, are skipped, since they are probably the rest of it.  Each transaction that is rejected is reported by its number in the batch, counting from 1.  Legacy and version 0 transactions are supported, of up to 1232 bytes, which is the most that Solana accepts.
+
+**A batch is signed only if every one of its transactions is acceptable.**  If any is rejected, then once the batch has ended, solsign reports that nothing was signed, and does not display, sign, or output any of the transactions of the batch, so there is never any doubt about which of them were signed.  Then the whole batch can be entered again, without the transactions that were rejected.  A transaction that solsign has none of the keys for, or not all of them, is not rejected: it is output partially signed, as described below.
 
 A version 0 transaction can use accounts whose addresses are not in the transaction itself, but in on-chain address lookup tables.  solsign works off-line, so it cannot know these addresses: it displays them as `UNKNOWN`, with the lookup table and entry that holds each, and prints a warning.  Look these addresses up by other means before accepting such a transaction.
 
-Errors are printed to standard error.  With `--no-prompt`, the exit status is zero only if a transaction was processed, which includes one that still needs the signatures of others.  Without it, the exit status is zero only if no input was rejected.
+Errors are printed to standard error.  The exit status is zero only if no input was rejected, and with `--no-prompt`, a batch of transactions was processed, which includes one that still needs the signatures of others.  With `--no-prompt`, solsign ends as soon as a batch is rejected.
 
-When a transaction is input, solsign displays everything that it holds: its fee payer, recent blockhash, and signers, and the program, accounts, and data of each instruction.  The data is shown as hexadecimal bytes, since solsign does not know what each program's instructions mean.  The transaction is displayed on standard error, so that standard output has only the results.
+When a batch of transactions is input, solsign displays everything that each holds, numbered if there is more than one: its fee payer, recent blockhash, and signers, and the program, accounts, and data of each instruction.  The data is shown as hexadecimal bytes, since solsign does not know what each program's instructions mean.  The transaction is displayed on standard error, so that standard output has only the results.
 
-**Important:** solsign does not ask whether to sign the transaction.  Verify the contents that it displays, and use the resulting signature or signed transaction only if the transaction is acceptable to you.
+**Important:** solsign does not ask whether to sign the transactions.  Verify the contents that it displays, and use the resulting signatures or signed transactions only if the transactions are acceptable to you.
 
 Any signatures that the transaction already has are verified.  An invalid one, such as a signature made before the transaction was changed, is removed, and reported in the list of signers.  It is replaced if solsign has the key; otherwise, that signer must sign again.
 
-solsign then signs the transaction with whatever matching keys it has, and then if the transaction is completely signed, outputs:
+solsign then signs each transaction with whatever matching keys it has.  For a batch of only one transaction, then if the transaction is completely signed, it outputs:
 
 `Transaction is complete:`
 
@@ -128,6 +132,12 @@ Followed by a list of public keys of the keypairs that still must sign the trans
 `Partially signed transaction:`
 
 And then the Base64 encoded version of the partially signed transaction, also all on one line, ready to be used in subsequent solsign invocations to continue signing.
+
+For a batch of several transactions, the output is in the same order, with everything for all of the transactions together:
+
+1. If any transaction is not completely signed, `Pubkeys still needed to sign:`, followed by the number of each such transaction, and the public keys that still must sign it.
+2. `Transactions are complete:`, `Partially signed transactions:`, or, if only some are complete, `Signed transactions, with transactions 2 and 3 only partially signed:`.  Then every signed transaction, in Base64, each on one line, in the order that they were entered, separated by blank lines.  These can be pasted into solsign again as a batch, for the next signer.
+3. If any transaction is complete, `Signatures:`, and then the signature of each transaction, one on each line, in the same order.  In place of the signature of a transaction that is only partially signed is `None, transaction 2 is only partially signed`.
 
 # Example Session #
 
@@ -185,13 +195,13 @@ more keys.
 
 ```
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:
 
 ```
 
 The user has entered a password that will be used to challenge them
-before every transaction is to be signed, to ensure that only the user
+before every batch of transactions is to be signed, to ensure that only the user
 is able to sign transactions.  This helps in situations where solsign
 is left running for a long time, waiting to accept new transactions
 for signing.  The password challenge ensures that no one else can walk
@@ -205,7 +215,7 @@ restart solsign and type in a new password to use.
 
 ```
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 ```
 
@@ -216,13 +226,16 @@ solsign is now waiting for transactions to be entered.
 AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAcPpSP6/XjGgrH6v7iCy7QQOeOQBPwglBAk9Jy6QyeSwSpPb+EUsfYZyL62JkOHBWY52pVBwq0oLK4uTwWtaNHTv3tz5xPtCaHjGkJYHJH/BA1HTzS7j/hQTPgHtfJEJzoHhRIKD3+birK4FGp9UCjyEDhlMU/LjvCCfMf2+XvsNWSOMvkiyxpjfBXOn304hEPQliTMS85DRtUEgx4Cxd9ergJlqycce6gJ0gKAD8LOUY6W3cIpDz7GqVwAc/9PSL6KoHEUh6vG6a8uC4MiZduBbIveTuvg6ssUHcgA9hS7utuumN1RTvJI/arQIHQgqWJ7SfBTaflWjdefWROfCmSOxQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAT0U9YrEr9wvxm7fiypSDWhnhQDstuaKolGxPYp1m5OqMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WZnNE8PV/r7jqaHrzOqvvKZNn5JYxJCHl/cO22HkjM+LC3BlsePRfEU4nVJ/awTDzVi4bHMaoP21SbbRvAP4KUYGlZAfwZF6jQzN8J60SCFssIJXW4MY1QnXxrDjna74MQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpwD34W2dbMjp93Injd9sI5B+MqhHQPT6cjVRD78sNwNkBDRAACQQDBgECCwcABQ0OCgwIEAgAAAAAAAAAAGXNHQAAAAA=
 
 
+
   Enter challenge password (5 attempts remaining): 
   Enter challenge password (4 attempts remaining): 
   Enter challenge password (3 attempts remaining):
 
 ```
 
-The user copy-pastes a Base64 encoded transaction in for signing, examines the
+The user copy-pastes a Base64 encoded transaction in for signing, and
+presses ENTER twice more to end the batch.  It could have been many
+transactions, separated by blank lines.  The user examines the
 transaction that solsign displays (not shown here), and then takes
 a few attempts to properly enter their challenge password.
 
@@ -250,12 +263,12 @@ under development.
 
 ```
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 $
 ```
 
-solsign waits for another transaction to sign, but the user instead
+solsign waits for more transactions to sign, but the user instead
 typed Ctrl-D to end input; solsign exits and the user is returned to
 their shell prompt.
 
@@ -281,26 +294,31 @@ Usage: solsign [--help]
   will protect the user in case an intruder gains access to the command
   line.
 
-  solsign then enters a loop where it waits to read Base64 encoded
-  transactions from standard input. After each encoded transaction is read
-  in, solsign displays its contents on stderr.  The user should verify them,
-  and use the resulting signature only if the transaction is acceptable.
-  Then, if there was a challenge password set, solsign will require the
-  user to supply that password before proceeding.
-  For any signatures not provided within the transaction, if the key
+  solsign then enters a loop where it waits to read batches of Base64
+  encoded transactions from standard input.  The transactions of a batch
+  may be separated by blank lines, and the batch ends at two blank lines
+  in a row, or at the end of input.  If any transaction of a batch is
+  invalid, then none of the batch is displayed or signed.  After each
+  batch is read in, solsign displays the contents of each of its
+  transactions on stderr.  The user should verify them, and use the
+  resulting signatures only if the transactions are acceptable.  Then, if
+  there was a challenge password set, solsign will require the user to
+  supply that password before proceeding.
+  For any signatures not provided within the transactions, if the key
   required for that signature was provided to solsign, the transaction will
   be signed with that key.
 
-  After all possible signatures are applied, if the transaction is still not
-  completely signed, then the list of pubkeys which must still sign the
-  transaction is printed, along with the Base64 encoded version of the
-  partially signed transaction is printed, ready for further signing.
-
-  If after signing, the transaction is completely signed, then the signature
-  of the transaction is printed.
+  After all possible signatures are applied, the pubkeys which must still
+  sign any transaction that is not completely signed are printed.  Then all
+  of the signed transactions are printed in Base64 encoded format, in order,
+  ready to be submitted, or for further signing of those that are only
+  partially signed.  Then the signature of each transaction that is
+  completely signed is printed, in the same order.
 
   Errors are printed to stderr. The exit status is zero only if no input
-  was rejected or, with --no-prompt, if a transaction was processed.
+  was rejected and, with --no-prompt, a batch of transactions was
+  processed.
+
 ```
 
 # License #

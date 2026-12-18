@@ -555,7 +555,7 @@ mod unix
             }
 
             // check_signatures has checked that every signature is valid, so it is enough to see which there are
-            for (transaction, _) in find_transactions(&output) {
+            for (transaction, _) in find_transactions(&output)? {
                 let (signatures, message) = split_transaction(&transaction);
                 let Some(named) = self.named_bytes.iter().find(|n| n.message.as_deref() == Some(message)) else {
                     continue
@@ -594,31 +594,50 @@ mod unix
         }
 
         // solsign lists the public keys that still need to sign in order, which is a different order for each set of
-        // keys.  So check that order here, and then put them in the order of their names.
+        // keys.  So check that order here, and then put them in the order of their names.  In a batch of several
+        // transactions, they are listed under the number of each transaction, and each of those lists is sorted.
         fn sort_needed_by_name(
             &self,
             output : &str
         ) -> Result<String, String>
         {
-            const START : &str = "  Pubkeys still needed to sign:\n";
-            const END : &str = "\n  Partially signed transaction:\n";
-            let mut sorted = String::new();
-            let mut rest = output;
-            while let Some((before, after)) = rest.split_once(START) {
-                let (needed, after) = after.split_once(END).ok_or("no transaction after public keys needed")?;
-                let mut needed : Vec<&str> = needed.lines().filter(|l| l.len() > 0).collect();
-                if !needed.is_sorted() {
-                    return Err("the public keys that still need to sign are not in order".to_string());
+            const START : &str = "  Pubkeys still needed to sign:";
+            let mut lines : Vec<String> = output.split('\n').map(|l| l.to_string()).collect();
+            let mut i = 0;
+            while i < lines.len() {
+                if lines[i] != START {
+                    i += 1;
+                    continue;
                 }
-                needed.sort_by_key(|l| bs58::decode(l.trim()).into_vec().ok().and_then(|a| self.name_of_address(&a)));
-                sorted.push_str(before);
-                sorted.push_str(START);
-                needed.iter().for_each(|l| sorted.push_str(&format!("\n{}\n", l)));
-                sorted.push_str(END);
-                rest = after;
+                i += 1;
+                // The list ends at the next heading, which is indented by two spaces; each part of it is the indexes
+                // of the lines of one transaction's public keys
+                let mut parts : Vec<Vec<usize>> = vec![vec![]];
+                while (i < lines.len()) && !(lines[i].starts_with("  ") && !lines[i].starts_with("   ")) {
+                    if lines[i].trim().starts_with("Transaction ") {
+                        parts.push(vec![]);
+                    }
+                    else if lines[i].len() > 0 {
+                        parts.last_mut().unwrap().push(i);
+                    }
+                    i += 1;
+                }
+                if i == lines.len() {
+                    return Err("no transaction after public keys needed".to_string());
+                }
+                for part in parts {
+                    let mut needed : Vec<String> = part.iter().map(|j| lines[*j].clone()).collect();
+                    if !needed.is_sorted() {
+                        return Err("the public keys that still need to sign are not in order".to_string());
+                    }
+                    needed
+                        .sort_by_key(|l| bs58::decode(l.trim()).into_vec().ok().and_then(|a| self.name_of_address(&a)));
+                    for (j, line) in part.into_iter().zip(needed) {
+                        lines[j] = line;
+                    }
+                }
             }
-            sorted.push_str(rest);
-            Ok(sorted)
+            Ok(lines.join("\n"))
         }
     }
 
@@ -1072,21 +1091,64 @@ mod unix
 
     // Checking what solsign produced ---------------------------------------------------------------------------------
 
-    // Returns the transactions in output, as (bytes, true if solsign said that it is complete)
-    fn find_transactions(output : &str) -> Vec<(Vec<u8>, bool)>
+    // Returns the transactions in output, as (bytes, true if solsign said that it is complete).  Also checks that the
+    // signatures printed after them are those of the complete ones, in the same order.
+    fn find_transactions(output : &str) -> Result<Vec<(Vec<u8>, bool)>, String>
     {
         let lines : Vec<&str> = output.lines().collect();
-        lines
-            .windows(3)
-            .filter_map(|w| {
-                let complete = match w[0] {
-                    "  Transaction is complete:" => true,
-                    "  Partially signed transaction:" => false,
-                    _ => return None
-                };
-                Some((base64::decode(w[2]).expect("output is not Base64"), complete))
-            })
-            .collect()
+        let mut found = vec![];
+        let mut i = 0;
+        while i < lines.len() {
+            // Whether the transactions under a heading are all complete, all not, or some of each (None)
+            let complete = match lines[i] {
+                "  Transaction is complete:" | "  Transactions are complete:" => Some(true),
+                "  Partially signed transaction:" | "  Partially signed transactions:" => Some(false),
+                line if line.starts_with("  Signed transactions, with ") => None,
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            // The transactions, each after a blank line
+            let mut transactions = vec![];
+            i += 1;
+            while (i + 1 < lines.len()) && (lines[i] == "") && !lines[i + 1].starts_with(' ') {
+                transactions.push(base64::decode(lines[i + 1]).map_err(|_| "output is not Base64".to_string())?);
+                i += 2;
+            }
+            if transactions.len() == 0 {
+                return Err("no transaction follows its heading".to_string());
+            }
+            // Then the signature of each, if any is complete
+            let mut signatures = vec![];
+            if (i + 1 < lines.len()) && (lines[i] == "") && matches!(lines[i + 1], "  Signature:" | "  Signatures:") {
+                i += 3;
+                while (i < lines.len()) && lines[i].starts_with("   ") {
+                    signatures.push(lines[i].trim());
+                    i += 1;
+                }
+                if signatures.len() != transactions.len() {
+                    return Err("there is not one signature for each transaction".to_string());
+                }
+            }
+            else if complete != Some(false) {
+                return Err("complete transactions are not followed by signatures".to_string());
+            }
+            for (j, transaction) in transactions.into_iter().enumerate() {
+                let signature = signatures.get(j).filter(|s| !s.starts_with("None, "));
+                let is_complete = complete.unwrap_or(signature.is_some());
+                if is_complete != signature.is_some() {
+                    return Err("a transaction's signature is not as its heading says".to_string());
+                }
+                if let Some(signature) = signature {
+                    if **signature != bs58::encode(split_transaction(&transaction).0[0]).into_string() {
+                        return Err("the signature printed is not that of the transaction".to_string());
+                    }
+                }
+                found.push((transaction, is_complete));
+            }
+        }
+        Ok(found)
     }
 
     // Splits a transaction into its signatures and message
@@ -1108,7 +1170,7 @@ mod unix
     // the transaction is not complete, absent.  So incorrect signatures are noticed even if a case expects them.
     fn check_signatures(output : &str) -> Result<(), String>
     {
-        for (transaction, complete) in find_transactions(output) {
+        for (transaction, complete) in find_transactions(output)? {
             let (signatures, message) = split_transaction(&transaction);
             if signatures.len() != signer_addresses(message).count() {
                 return Err("wrong number of signatures in output".to_string());
@@ -1123,9 +1185,6 @@ mod unix
                 ed25519_dalek::VerifyingKey::from_bytes(address.try_into().unwrap())
                     .and_then(|k| k.verify_strict(message, &ed25519_dalek::Signature::from_slice(signature)?))
                     .map_err(|e| format!("invalid signature in output: {}", e))?;
-            }
-            if complete && !output.contains(&format!("\n   {}\n", bs58::encode(signatures[0]).into_string())) {
-                return Err("the signature printed is not that of the transaction".to_string());
             }
         }
         Ok(())
@@ -1243,7 +1302,7 @@ mod unix
         let outcome = run_without_terminal(&values.directory, &args, None, input.as_bytes().to_vec())?;
         let stdout = String::from_utf8_lossy(&outcome.stdout).into_owned();
         check_signatures(&stdout)?;
-        let transactions = find_transactions(&stdout);
+        let transactions = find_transactions(&stdout)?;
         // solsign either signs, or says why not.  Any other status means that it crashed.
         let expected = if transactions.len() > 0 { "0" } else { "255" };
         if outcome.status != expected {

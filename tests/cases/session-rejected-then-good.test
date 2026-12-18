@@ -1,4 +1,4 @@
-# After a rejected transaction, another can be entered; but the exit status shows the rejection
+# After a batch is rejected, another can be entered; but the exit status shows the rejection
 arguments: PAYER.json
 --- transaction TRANSFER
 signers: PAYER
@@ -10,12 +10,17 @@ wait to continue:
 secret 
 wait signing challenge password:
 secret 
-wait encoded transaction:
+wait two blank lines:
 type junk!
 type 
-wait Enter the entire transaction again.
+wait rejected:
+type 
+wait Nothing was signed
+wait two blank lines:
 type BASE64_OF_TRANSFER
-wait encoded transaction:
+type 
+type 
+wait two blank lines:
 end
 --- status
 255
@@ -27,18 +32,25 @@ end
 
   Enter mnemonic seed words of next key, or press ENTER to continue:\x20
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:\x20
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 junk!
 
-  Transaction discarded: the transaction is incomplete, or is not valid Base64 (Invalid byte 33, offset 4.).  Nothing was signed.
+  Transaction 1 rejected: the transaction is incomplete, or is not valid Base64 (Invalid byte 33, offset 4.).
 
-  Enter the entire transaction again.
+
+
+ERROR: The transaction was rejected.  Nothing was signed.
+
+
+  Enter Base64 encoded transactions, then two blank lines:
 
 BASE64_OF_TRANSFER
+
+
 
   Transaction:
 
@@ -68,7 +80,7 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER
 
    SIGNATURE_OF_TRANSFER_BY_PAYER
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
 

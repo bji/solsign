@@ -12,20 +12,6 @@ signatures: PAYER, none, THIRD
 BASE64_OF_TRANSFER
 --- status
 0
---- stdout
-
-
-  Enter Base64 encoded transaction:
-
-
-  Pubkeys still needed to sign:
-
-    SECOND
-
-  Partially signed transaction:
-
-BASE64_OF_TRANSFER_SIGNED_BY_PAYER_AND_THIRD
-
 --- stderr
 
   Transaction:
@@ -59,3 +45,17 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER_AND_THIRD
   or signed transaction below only if the transaction is acceptable to you.
 
   NOTE: none of the keys provided can sign this transaction.
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+
+  Pubkeys still needed to sign:
+
+    SECOND
+
+  Partially signed transaction:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER_AND_THIRD
+

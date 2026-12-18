@@ -31,46 +31,15 @@ secret
 
   Enter mnemonic seed words of next key, or press ENTER to continue:\x20
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:\x20
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
-  Transaction discarded: it is followed by 3 extra bytes.  Nothing was signed.
-
-  Press ENTER, then enter the entire transaction again.
-
-
-  Transaction:
-
-    Version:          Legacy
-    Fee payer:        PAYER
-    Recent blockhash: RECENT_BLOCKHASH
-
-    Signers:
-      PAYER (to be signed now)
-
-    Instruction 1 of 1:
-      Program: SYSTEM_PROGRAM
-      Accounts: 2
-        1. PAYER (writable, signer)
-        2. DESTINATION (writable)
-      Data: 12 bytes
-        02 00 00 00 80 84 1e 00 00 00 00 00
-
-  IMPORTANT: Verify the transaction contents shown above.  Use the signature
-  or signed transaction below only if the transaction is acceptable to you.
-
-  Transaction is complete:
-
-BASE64_OF_SECOND_TRANSFER_SIGNED_BY_PAYER
-
-  Signature:
-
-   SIGNATURE_OF_SECOND_TRANSFER_BY_PAYER
-
-  Enter Base64 encoded transaction:
+  Transaction 1 rejected: it is followed by 3 extra bytes.
+  The rest of it, up to the next blank line, is skipped.
 
 
+ERROR: Transaction 1 of 2 was rejected.  Nothing was signed, not even the others.
 

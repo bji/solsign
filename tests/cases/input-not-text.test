@@ -10,12 +10,12 @@ instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 0
 BASE64_OF_TRANSFER
 --- status
 255
---- stdout
-
-
-  Enter Base64 encoded transaction:
-
 --- stderr
 
 ERROR: Failed to read transaction: input is not text.  Nothing was signed.
+
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
 

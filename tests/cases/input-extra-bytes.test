@@ -14,14 +14,13 @@ BASE64_OF_EXTRA
 --- stdout
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-  Transaction discarded: it is followed by 3 extra bytes.  Nothing was signed.
+  Transaction 1 rejected: it is followed by 3 extra bytes.
+  The rest of it, up to the next blank line, is skipped.
 
-  Press ENTER, then enter the entire transaction again.
 
-
-ERROR: Input ended without a transaction to sign.  Nothing was signed.
+ERROR: The transaction was rejected.  Nothing was signed.
 

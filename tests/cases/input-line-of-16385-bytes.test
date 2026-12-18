@@ -1,4 +1,5 @@
-# A line one byte too long, so that only its newline remains to be skipped, then a transaction
+# A line one byte too long, so that only its newline remains to be skipped, then a blank line, which ends the
+# skipping, and a transaction, which is read as the second of the batch
 arguments: --no-prompt PAYER.json
 --- transaction TRANSFER
 signers: PAYER
@@ -12,46 +13,20 @@ read only: SYSTEM_PROGRAM
 instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
 --- stdin
 BASE64_OF_TRANSFER{ *16096}
+
 BASE64_OF_SECOND_TRANSFER
 --- status
-0
+255
 --- stdout
 
 
-  Enter Base64 encoded transaction:
-
-
-  Transaction is complete:
-
-BASE64_OF_SECOND_TRANSFER_SIGNED_BY_PAYER
-
-  Signature:
-
-   SIGNATURE_OF_SECOND_TRANSFER_BY_PAYER
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-  Transaction discarded: it is too long; the most that Solana accepts is 1232 bytes, which is 1644 characters of Base64.  Nothing was signed.
+  Transaction 1 rejected: it is too long; the most that Solana accepts is 1232 bytes, which is 1644 characters of Base64.
+  The rest of it, up to the next blank line, is skipped.
 
-  Press ENTER, then enter the entire transaction again.
 
+ERROR: Transaction 1 of 2 was rejected.  Nothing was signed, not even the others.
 
-  Transaction:
-
-    Version:          Legacy
-    Fee payer:        PAYER
-    Recent blockhash: RECENT_BLOCKHASH
-
-    Signers:
-      PAYER (to be signed now)
-
-    Instruction 1 of 1:
-      Program: SYSTEM_PROGRAM
-      Accounts: 2
-        1. PAYER (writable, signer)
-        2. DESTINATION (writable)
-      Data: 12 bytes
-        02 00 00 00 80 84 1e 00 00 00 00 00
-
-  IMPORTANT: Verify the transaction contents shown above.  Use the signature
-  or signed transaction below only if the transaction is acceptable to you.

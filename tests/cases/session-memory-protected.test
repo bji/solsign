@@ -13,7 +13,7 @@ secret
 wait signing challenge password:
 protected
 secret 
-wait encoded transaction:
+wait two blank lines:
 end
 --- status
 0
@@ -34,10 +34,10 @@ end
 
   Enter mnemonic seed words of next key, or press ENTER to continue:\x20
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:\x20
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
 

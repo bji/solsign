@@ -1,4 +1,5 @@
-# Text that is not Base64, discarded by a blank line, then a transaction
+# Text that is not Base64, rejected at a blank line, then a transaction in the same batch, which is then not signed
+# either
 arguments: --no-prompt PAYER.json
 --- transaction TRANSFER
 signers: PAYER
@@ -10,43 +11,15 @@ This is not a transaction!
 
 BASE64_OF_TRANSFER
 --- status
-0
+255
 --- stdout
 
 
-  Enter Base64 encoded transaction:
-
-
-  Transaction is complete:
-
-BASE64_OF_TRANSFER_SIGNED_BY_PAYER
-
-  Signature:
-
-   SIGNATURE_OF_TRANSFER_BY_PAYER
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
-  Transaction discarded: the transaction is incomplete, or is not valid Base64 (Invalid byte 33, offset 21.).  Nothing was signed.
-
-  Enter the entire transaction again.
+  Transaction 1 rejected: the transaction is incomplete, or is not valid Base64 (Invalid byte 33, offset 21.).
 
 
-  Transaction:
+ERROR: Transaction 1 of 2 was rejected.  Nothing was signed, not even the others.
 
-    Version:          Legacy
-    Fee payer:        PAYER
-    Recent blockhash: RECENT_BLOCKHASH
-
-    Signers:
-      PAYER (to be signed now)
-
-    Instruction 1 of 1:
-      Program: SYSTEM_PROGRAM
-      Accounts: 2
-        1. PAYER (writable, signer)
-        2. DESTINATION (writable)
-      Data: 12 bytes
-        02 00 00 00 40 42 0f 00 00 00 00 00
-
-  IMPORTANT: Verify the transaction contents shown above.  Use the signature
-  or signed transaction below only if the transaction is acceptable to you.

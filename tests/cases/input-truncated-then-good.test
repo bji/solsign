@@ -14,14 +14,13 @@ BASE64_OF_TRANSFER
 --- stdout
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-  Transaction discarded: it is followed by 203 extra bytes.  Nothing was signed.
+  Transaction 2 rejected: Minimum signed address count of 1 required for fee payer.
+  The rest of it, up to the next blank line, is skipped.
 
-  Press ENTER, then enter the entire transaction again.
 
-
-ERROR: Input ended without a transaction to sign.  Nothing was signed.
+ERROR: Transaction 2 of 2 was rejected.  Nothing was signed, not even the others.
 

@@ -39,23 +39,28 @@ fn usage_string() -> String
     \x20 subsequent transactions.  Entering a password is highly recommended as it\n\
     \x20 will protect the user in case an intruder gains access to the command\n\
     \x20 line.\n\n\
-    \x20 solsign then enters a loop where it waits to read Base64 encoded\n\
-    \x20 transactions from standard input. After each encoded transaction is read\n\
-    \x20 in, solsign displays its contents on stderr.  The user should verify them,\n\
-    \x20 and use the resulting signature only if the transaction is acceptable.\n\
-    \x20 Then, if there was a challenge password set, solsign will require the\n\
-    \x20 user to supply that password before proceeding.\n\
-    \x20 For any signatures not provided within the transaction, if the key\n\
+    \x20 solsign then enters a loop where it waits to read batches of Base64\n\
+    \x20 encoded transactions from standard input.  The transactions of a batch\n\
+    \x20 may be separated by blank lines, and the batch ends at two blank lines\n\
+    \x20 in a row, or at the end of input.  If any transaction of a batch is\n\
+    \x20 invalid, then none of the batch is displayed or signed.  After each\n\
+    \x20 batch is read in, solsign displays the contents of each of its\n\
+    \x20 transactions on stderr.  The user should verify them, and use the\n\
+    \x20 resulting signatures only if the transactions are acceptable.  Then, if\n\
+    \x20 there was a challenge password set, solsign will require the user to\n\
+    \x20 supply that password before proceeding.\n\
+    \x20 For any signatures not provided within the transactions, if the key\n\
     \x20 required for that signature was provided to solsign, the transaction will\n\
     \x20 be signed with that key.\n\n\
-    \x20 After all possible signatures are applied, if the transaction is still not\n\
-    \x20 completely signed, then the list of pubkeys which must still sign the\n\
-    \x20 transaction is printed, along with the Base64 encoded version of the\n\
-    \x20 partially signed transaction is printed, ready for further signing.\n\n\
-    \x20 If after signing, the transaction is completely signed, then the signature\n\
-    \x20 of the transaction is printed.\n\n\
+    \x20 After all possible signatures are applied, the pubkeys which must still\n\
+    \x20 sign any transaction that is not completely signed are printed.  Then all\n\
+    \x20 of the signed transactions are printed in Base64 encoded format, in order,\n\
+    \x20 ready to be submitted, or for further signing of those that are only\n\
+    \x20 partially signed.  Then the signature of each transaction that is\n\
+    \x20 completely signed is printed, in the same order.\n\n\
     \x20 Errors are printed to stderr. The exit status is zero only if no input\n\
-    \x20 was rejected or, with --no-prompt, if a transaction was processed.\n".to_string()
+    \x20 was rejected and, with --no-prompt, a batch of transactions was\n\
+    \x20 processed.\n".to_string()
 }
 
 // This comes from solana validator code base, which requires all transactions to fit inside an IPV4 UDP packet
@@ -420,6 +425,39 @@ fn exit_on_terminal_error(e : std::io::Error) -> !
     std::process::exit(-1);
 }
 
+// Returns the value of a character of Base64, or None if it is not one.  Padding (=) is not.
+fn base64_value(c : u8) -> Option<u8>
+{
+    match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None
+    }
+}
+
+// Decodes Base64 from the start of text, up to its end or the first character that is not Base64, such as padding.
+// Returns every whole byte that those characters hold.  Unlike decoding all of text, this does not depend on where the
+// encoding ends, so the transaction at the start of text can be decoded even if another follows it.
+fn decode_base64_prefix(text : &str) -> Vec<u8>
+{
+    let mut bytes = vec![];
+    let mut bits = 0_u32;
+    let mut bits_count = 0;
+    for value in text.bytes().map_while(base64_value) {
+        bits = (bits << 6) | (value as u32);
+        bits_count += 6;
+        if bits_count >= 8 {
+            bits_count -= 8;
+            bytes.push((bits >> bits_count) as u8);
+            bits &= (1 << bits_count) - 1;
+        }
+    }
+    bytes
+}
+
 // Returns a description of why tx, which is Base64 input that does not (yet) hold a complete transaction, does not
 fn describe_incomplete(tx : &str) -> String
 {
@@ -461,32 +499,478 @@ fn read_transaction_line() -> Result<Option<String>, std::io::Error>
     }
 }
 
-// Discards tx, the input so far, because it is not an acceptable transaction, telling the user why
-fn reject_transaction(
-    tx : &mut String,
-    reason : &str
-)
+// Returns numbers as a list in English, such as "1, 2 and 3"
+fn list_numbers(numbers : &[usize]) -> String
 {
-    eprintln!("\n  Transaction discarded: {}.  Nothing was signed.", reason);
-    eprintln!("\n  Press ENTER, then enter the entire transaction again.\n");
-    tx.clear();
+    let strings : Vec<String> = numbers.iter().map(|n| n.to_string()).collect();
+    match strings.split_last() {
+        None => "".to_string(),
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {}", rest.join(", "), last)
+    }
+}
+
+// Returns "transaction N" or "transactions N and M"
+fn transactions_numbered(numbers : &[usize]) -> String
+{
+    format!("transaction{} {}", if numbers.len() == 1 { "" } else { "s" }, list_numbers(numbers))
+}
+
+fn print_transactions_prompt()
+{
+    println!("\n  Enter Base64 encoded transactions, then two blank lines:\n");
+}
+
+// The transactions entered together.  Either all of them are displayed, signed, and output together, or if any of them
+// is rejected, none of them are, so that the user is never left to work out which of them were signed.
+struct Batch
+{
+    // The transactions that were accepted, in the order that they were entered, each with its number.  Transactions
+    // are numbered from 1 in the order that they were entered, including those that were rejected.
+    pub transactions : Vec<(usize, Transaction)>,
+
+    // The numbers of the transactions that were rejected
+    pub rejected : Vec<usize>,
+
+    // How many transactions were entered, whether accepted or rejected
+    pub count : usize,
+
+    // Whether input ended at the end of the batch
+    pub ended : bool
+}
+
+impl Batch
+{
+    fn new() -> Self
+    {
+        Batch { transactions : vec![], rejected : vec![], count : 0, ended : false }
+    }
+
+    // Rejects tx, the input so far, because it is not an acceptable transaction, telling the user why
+    fn reject_input(
+        &mut self,
+        tx : &mut String,
+        reason : &str
+    )
+    {
+        self.count += 1;
+        self.rejected.push(self.count);
+        eprintln!("  Transaction {} rejected: {}.", self.count, reason);
+        tx.clear();
+    }
+
+    // Reads the next batch of transactions from stdin.  Transactions are separated by a blank line, or else must each
+    // end at the end of a line; the batch ends at two blank lines in a row, or at the end of input.  Each transaction
+    // that is rejected is reported as it is found, and the reading of the batch continues, so that the rest of it is
+    // not taken to be another batch.
+    //
+    // The returned batch is empty only if input ended.
+    fn read(too_long : &str) -> Batch
+    {
+        let mut batch = Batch::new();
+
+        // The Base64 of the transaction read so far
+        let mut tx = "".to_string();
+
+        // Set after a transaction is rejected at a line that is not blank, so that whatever remains of it, up to the
+        // next blank line, is not taken to be another transaction
+        let mut skipping = false;
+
+        // How many blank lines in a row have just been read
+        let mut blank_lines = 0;
+
+        // The length of the Base64 of the transaction that the previous line completed, if it did
+        let mut completed_length : Option<usize> = None;
+
+        loop {
+            let line = read_transaction_line().unwrap_or_else(|e| {
+                eprintln!("\nERROR: Failed to read transaction: {}.  Nothing was signed.\n", e);
+                std::process::exit(-1);
+            });
+
+            let mut line = match line {
+                Some(line) => line,
+                None => {
+                    if !skipping {
+                        batch.reject(&mut tx, too_long, &mut skipping);
+                    }
+                    blank_lines = 0;
+                    completed_length = None;
+                    continue;
+                }
+            };
+
+            // End of input
+            if line.len() == 0 {
+                if tx.len() > 0 {
+                    eprintln!("");
+                    let reason = format!("input ended, but {}", describe_incomplete(&tx));
+                    batch.reject_input(&mut tx, &reason);
+                }
+                batch.ended = true;
+                return batch;
+            }
+
+            line.retain(|c| !c.is_whitespace());
+
+            // A blank line always rejects whatever incomplete input there is.  Otherwise, the remains of a transaction
+            // that was missing its end would have the next transaction appended to them, and the result could decode as
+            // a transaction that the user never intended to sign.
+            if line.len() == 0 {
+                if tx.len() > 0 {
+                    let reason = describe_incomplete(&tx);
+                    batch.reject_input(&mut tx, &reason);
+                    eprintln!("");
+                }
+                skipping = false;
+                completed_length = None;
+                blank_lines += 1;
+                // Blank lines before the first transaction do not end the batch
+                if (blank_lines >= 2) && (batch.count > 0) {
+                    return batch;
+                }
+                continue;
+            }
+
+            blank_lines = 0;
+
+            if skipping {
+                continue;
+            }
+
+            // A transaction decodes without the padding at the end of its Base64, so if that padding is on a line of
+            // its own, then the transaction has already been accepted.  Then the padding is not another transaction.
+            let previous_length = completed_length.take();
+            if let Some(length) = previous_length {
+                if line.chars().all(|c| c == '=') && (((length + line.len()) % 4) == 0) && ((length % 4) != 0) {
+                    continue;
+                }
+            }
+
+            tx.push_str(&line);
+
+            // Take every complete transaction from the start of the input.  There can be more than one, since the
+            // Base64 of transactions can be run together, on one line, without anything between them.
+            loop {
+                // Input that has a character that is not Base64 (or padding) cannot be decoded.  Continue reading
+                // lines; a blank line rejects it.
+                if tx.bytes().any(|c| (c != b'=') && base64_value(c).is_none()) {
+                    break;
+                }
+
+                // Decode as much as there is.  Might be short because not all lines of the transaction have been
+                // provided yet.
+                let bytes = decode_base64_prefix(&tx);
+
+                // Decoding advances this past the bytes that it uses, leaving any that follow the transaction
+                let mut remaining = bytes.as_slice();
+
+                match Transaction::decode(&mut remaining) {
+                    Ok(t) => {
+                        let length = bytes.len() - remaining.len();
+
+                        // The Base64 of the transaction is the characters that hold its bytes.  If its length is not
+                        // a multiple of 3 bytes, then its last character also holds bits beyond its last byte, which
+                        // are zero in an encoding that ends there, and padding may follow to complete the group of 4
+                        // characters.
+                        let characters = (length * 4).div_ceil(3);
+                        let spare_bits = (characters * 6) - (length * 8);
+                        let last = base64_value(tx.as_bytes()[characters - 1]).unwrap_or(0);
+                        let followed = tx.len() > characters;
+
+                        // If the encoding does not end with the transaction, but has more bytes after it, then these
+                        // are probably not what the user meant to enter, but the remains of an incomplete transaction
+                        // with another appended to it, so it must not be signed.  It ends with the transaction if its
+                        // length is a multiple of 3 bytes; or if its last character has no other bits, and is followed
+                        // by padding, or is the last that has been entered.  An encoding that ends part way through a
+                        // group of 4 characters, without padding, followed by another on the same line, cannot be told
+                        // apart from one that does not end, and is taken not to.
+                        if (spare_bits > 0) &&
+                            (((last & ((1 << spare_bits) - 1)) != 0) ||
+                                (followed && (tx.as_bytes()[characters] != b'=')))
+                        {
+                            let reason = if remaining.len() > 0 {
+                                format!("it is followed by {} extra bytes", remaining.len())
+                            }
+                            else {
+                                "it is followed by extra data".to_string()
+                            };
+                            batch.reject(&mut tx, &reason, &mut skipping);
+                            break;
+                        }
+
+                        if t.encoded_length() > (MAXIMUM_TRANSACTION_BYTES as usize) {
+                            let reason = format!(
+                                "it is {} bytes with all of its signatures; the most that Solana accepts is {}",
+                                t.encoded_length(),
+                                MAXIMUM_TRANSACTION_BYTES
+                            );
+                            batch.reject(&mut tx, &reason, &mut skipping);
+                            break;
+                        }
+
+                        batch.count += 1;
+                        batch.transactions.push((batch.count, t));
+
+                        // The encoding may be padded to a multiple of 4 characters; the padding is part of it
+                        let padding = (4 - (characters % 4)) % 4;
+                        let padded =
+                            characters + tx[characters..].bytes().take(padding).take_while(|c| *c == b'=').count();
+
+                        tx.drain(..padded);
+
+                        if tx.len() == 0 {
+                            completed_length = Some(padded);
+                            break;
+                        }
+                    },
+
+                    // The input cannot be a transaction, no matter what follows it
+                    Err(Some(e)) => {
+                        batch.reject(&mut tx, &e, &mut skipping);
+                        break;
+                    },
+
+                    // The only other possibility is Err(None) => incomplete data, so continue reading lines.  If what
+                    // was entered is not valid Base64, then it never completes, and a blank line rejects it.
+                    Err(None) => break
+                }
+            }
+
+            if !skipping && (tx.len() > MAXIMUM_TRANSACTION_CHARACTERS) {
+                batch.reject(&mut tx, too_long, &mut skipping);
+            }
+        }
+    }
+
+    // Rejects tx at the end of a line which is not blank, and skips whatever more there is of it
+    fn reject(
+        &mut self,
+        tx : &mut String,
+        reason : &str,
+        skipping : &mut bool
+    )
+    {
+        eprintln!("");
+        self.reject_input(tx, reason);
+        eprintln!("  The rest of it, up to the next blank line, is skipped.\n");
+        *skipping = true;
+    }
+
+    // Tells the user that the batch was not signed, because transactions of it were rejected
+    fn report_rejected(&self)
+    {
+        if self.count == 1 {
+            eprintln!("\nERROR: The transaction was rejected.  Nothing was signed.\n");
+        }
+        else {
+            eprintln!(
+                "\nERROR: T{} of {} {} rejected.  Nothing was signed, not even the others.\n",
+                &transactions_numbered(&self.rejected)[1..],
+                self.count,
+                if self.rejected.len() == 1 { "was" } else { "were" }
+            );
+        }
+    }
+
+    // Displays, signs, and outputs every transaction of the batch
+    fn sign(
+        self,
+        keys : &HashMap<String, ed25519_dalek::SigningKey>,
+        password : &str,
+        mnemonics_count : usize
+    )
+    {
+        // The transactions are numbered only if more than one was entered
+        let numbered = self.count > 1;
+
+        let mut transactions = self.transactions;
+
+        for (number, t) in &mut transactions {
+            // Signatures already in the transaction cannot be trusted: for example, the transaction may have been
+            // changed since it was signed.  Remove any that are not valid, so that they are either replaced below, or
+            // listed as still needed.
+            let removed = t.remove_invalid_signatures();
+
+            // Show the user what is being signed.  It is signed without asking, so it is up to the user to examine it
+            // before using the result.
+            let title = if numbered {
+                format!("Transaction {} of {}", number, self.count)
+            }
+            else {
+                "Transaction".to_string()
+            };
+            t.display(&title, keys, &removed);
+        }
+
+        if transactions.len() == 1 {
+            eprintln!("\n  IMPORTANT: Verify the transaction contents shown above.  Use the signature");
+            eprintln!("  or signed transaction below only if the transaction is acceptable to you.");
+        }
+        else {
+            eprintln!("\n  IMPORTANT: Verify the transaction contents shown above.  Use the signatures");
+            eprintln!("  or signed transactions below only if the transactions are acceptable to you.");
+        }
+
+        challenge(password);
+
+        // For each transaction: its number, the pubkeys of the signatures that it still needs, and if it is
+        // complete, its signature
+        let mut results = Vec::<(usize, Vec<String>, Option<[u8; 64]>)>::new();
+
+        // The numbers of the transactions that none of the keys can sign
+        let mut unsignable = Vec::<usize>::new();
+
+        for (number, t) in &mut transactions {
+            // For every signature incomplete within the transaction, add that signature if we have the key,
+            // otherwise, put the bs58 encoded key in here.
+            let mut unsigned = Vec::<String>::new();
+            let mut signed_count = 0;
+            t.needed_signatures().for_each(|pubkey| {
+                let pubkey_string = pubkey.to_string();
+                match keys.get(&pubkey_string) {
+                    Some(keypair) => {
+                        t.sign(&pubkey, keypair.sign(&t.message)).unwrap_or_else(|e| {
+                            eprintln!("\nFailed to sign with key {}: {}\n", pubkey_string, e);
+                            std::process::exit(-1);
+                        });
+                        signed_count += 1;
+                    },
+                    None => unsigned.push(pubkey_string)
+                }
+            });
+
+            if (signed_count == 0) && (unsigned.len() > 0) {
+                unsignable.push(*number);
+            }
+
+            let signature = if unsigned.len() == 0 { t.signed_read_write_addresses[0].signature } else { None };
+
+            results.push((*number, unsigned, signature));
+        }
+
+        if unsignable.len() > 0 {
+            if numbered {
+                eprintln!("\n  NOTE: none of the keys provided can sign {}.", transactions_numbered(&unsignable));
+            }
+            else {
+                eprintln!("\n  NOTE: none of the keys provided can sign this transaction.");
+            }
+            if mnemonics_count > 0 {
+                eprintln!("  If one of them should, then the seed words or passphrase may have");
+                eprintln!("  been mistyped.  To enter them again, restart solsign.");
+            }
+        }
+
+        // Now output: first the pubkeys still needed, then the transactions, and then the signatures
+        let incomplete : Vec<usize> =
+            results.iter().filter(|(_, unsigned, _)| unsigned.len() > 0).map(|(number, ..)| *number).collect();
+
+        if incomplete.len() > 0 {
+            println!("\n  Pubkeys still needed to sign:");
+            for (number, unsigned, _) in &results {
+                if numbered {
+                    if unsigned.len() > 0 {
+                        println!("\n    Transaction {}:\n", number);
+                        unsigned.iter().for_each(|pubkey| println!("      {}", pubkey));
+                    }
+                }
+                else {
+                    unsigned.iter().for_each(|pubkey| println!("\n    {}", pubkey));
+                }
+            }
+        }
+
+        // The headings are plural only if there is more than one transaction to output
+        let plural = results.len() > 1;
+
+        let heading = match (plural, incomplete.len()) {
+            (false, 0) => "Transaction is complete:".to_string(),
+            (false, _) => "Partially signed transaction:".to_string(),
+            (true, 0) => "Transactions are complete:".to_string(),
+            (true, n) if n == results.len() => "Partially signed transactions:".to_string(),
+            (true, _) => {
+                format!("Signed transactions, with {} only partially signed:", transactions_numbered(&incomplete))
+            },
+        };
+
+        println!("\n  {}\n", heading);
+
+        for (i, (_, t)) in transactions.iter().enumerate() {
+            let mut encoded_tx = vec![];
+            t.encode(&mut encoded_tx).unwrap_or_else(|e| {
+                eprintln!("\nERROR: Failed to encode signed transaction: {}\n", e);
+                std::process::exit(-1);
+            });
+            if i > 0 {
+                println!("");
+            }
+            print_base64(&encoded_tx);
+        }
+
+        if incomplete.len() < results.len() {
+            println!("\n  {}\n", if plural { "Signatures:" } else { "Signature:" });
+            for (number, _, signature) in &results {
+                match signature {
+                    Some(signature) => println!("   {}", bs58::encode(signature).into_string()),
+                    None => println!("   None, transaction {} is only partially signed", number)
+                }
+            }
+        }
+    }
+}
+
+// If there is a challenge password, requires the user to enter it before continuing, and ends the program if they do
+// not
+fn challenge(password : &str)
+{
+    if password.len() == 0 {
+        return;
+    }
+
+    println!("\n");
+    let mut attempts = 0;
+    loop {
+        let prompt = format!(
+            "  Enter challenge password ({} attempt{} remaining): ",
+            (5 - attempts),
+            if attempts == 4 { "" } else { "s" }
+        );
+        let password_attempt = rpassword::prompt_password(prompt).unwrap_or_else(|e| {
+            eprintln!("\n  Password not entered: {}.  Nothing was signed.\n", e);
+            std::process::exit(-1);
+        });
+
+        if password_attempt == password {
+            println!("");
+            return;
+        }
+
+        if attempts == 4 {
+            eprintln!("\n  Password challenge failed.  Nothing was signed.\n");
+            std::process::exit(-1);
+        }
+
+        attempts += 1;
+    }
 }
 
 impl Transaction
 {
-    // Writes to stderr everything that the transaction holds, for the user to examine before using its signature.
-    // Nothing is interpreted: the data of each instruction is shown as hexadecimal bytes.  keys are the keys available
-    // to sign with, by base-58 encoded public key.  removed are the addresses whose signatures were removed by
-    // remove_invalid_signatures, which must be called first.
+    // Writes to stderr, under title, everything that the transaction holds, for the user to examine before using its
+    // signature.  Nothing is interpreted: the data of each instruction is shown as hexadecimal bytes.  keys are the
+    // keys available to sign with, by base-58 encoded public key.  removed are the addresses whose signatures were
+    // removed by remove_invalid_signatures, which must be called first.
     //
     // This is written to stderr so that what is written to stdout remains just the results.
     pub fn display(
         &self,
+        title : &str,
         keys : &HashMap<String, ed25519_dalek::SigningKey>,
         removed : &[Pubkey]
     )
     {
-        eprintln!("\n  Transaction:\n");
+        eprintln!("\n  {}:\n", title);
         eprintln!("    Version:          {}", match self.version {
             Some(version) => version.to_string(),
             None => "Legacy".to_string()
@@ -1214,15 +1698,15 @@ fn main()
         std::process::exit(-1);
     }
 
-    // Allow the user to provide a password that will be used to challenge them before each transaction is signed.
-    // This improves security - in case the user steps away from their computer, no one else can sign transactions if
-    // they don't know the password
+    // Allow the user to provide a password that will be used to challenge them before each batch of transactions is
+    // signed.  This improves security - in case the user steps away from their computer, no one else can sign
+    // transactions if they don't know the password
     let password = if no_prompt {
         "".to_string()
     }
     else {
         rpassword::prompt_password(
-            "  Enter a password to be challenged with before each transaction is signed\n  or press ENTER for no \
+            "  Enter a password to be challenged with before transactions are signed\n  or press ENTER for no \
              signing challenge password: "
         )
         .unwrap_or_else(|e| exit_on_terminal_error(e))
@@ -1236,211 +1720,39 @@ fn main()
     // Set once any input has been rejected, so that the exit status shows it
     let mut rejected = false;
 
+    // Set once input has ended.  A terminal does not report the end of input again, so it must not be read again.
+    let mut input_ended = false;
+
     loop {
-        println!("\n  Enter Base64 encoded transaction:\n");
+        print_transactions_prompt();
 
-        // Read lines until a complete transaction is read in
-        let mut tx = "".to_string();
-        loop {
-            let line = read_transaction_line().unwrap_or_else(|e| {
-                eprintln!("\nERROR: Failed to read transaction: {}.  Nothing was signed.\n", e);
+        let batch = if input_ended { Batch::new() } else { Batch::read(&too_long) };
+
+        input_ended |= batch.ended;
+
+        // A batch is signed only if every one of its transactions is acceptable
+        if batch.rejected.len() > 0 {
+            batch.report_rejected();
+            rejected = true;
+            if no_prompt || input_ended {
                 std::process::exit(-1);
-            });
-
-            let mut line = match line {
-                Some(line) => line,
-                None => {
-                    reject_transaction(&mut tx, &too_long);
-                    rejected = true;
-                    continue;
-                }
-            };
-
-            // End of input
-            if line.len() == 0 {
-                if tx.len() > 0 {
-                    eprintln!("\nERROR: Input ended, but {}.  Nothing was signed.\n", describe_incomplete(&tx));
-                    std::process::exit(-1);
-                }
-                // With no_prompt, the program ends after it has signed a transaction, so it never did
-                if no_prompt {
-                    eprintln!("\nERROR: Input ended without a transaction to sign.  Nothing was signed.\n");
-                    std::process::exit(-1);
-                }
-                println!("\n");
-                std::process::exit(if rejected { -1 } else { 0 });
             }
-
-            line.retain(|c| !c.is_whitespace());
-
-            // A blank line always discards whatever incomplete input there is.  Otherwise, the remains of a transaction
-            // that was missing its end would have the next transaction appended to them, and the result could decode as
-            // a transaction that the user never intended to sign.
-            if line.len() == 0 {
-                if tx.len() > 0 {
-                    eprintln!("  Transaction discarded: {}.  Nothing was signed.", describe_incomplete(&tx));
-                    eprintln!("\n  Enter the entire transaction again.\n");
-                    tx.clear();
-                    rejected = true;
-                }
-                continue;
-            }
-
-            tx.push_str(&line);
-
-            if tx.len() > MAXIMUM_TRANSACTION_CHARACTERS {
-                reject_transaction(&mut tx, &too_long);
-                rejected = true;
-                continue;
-            }
-
-            // Attempt a decode.  Might be short because not all lines of the transaction have been provided yet.
-
-            // Decode Base64
-            match base64::decode(&tx) {
-                Ok(bytes) => {
-                    // Decoding advances this past the bytes that it uses, leaving any that follow the transaction
-                    let mut remaining = bytes.as_slice();
-
-                    match Transaction::decode(&mut remaining) {
-                        // Nothing may follow a transaction.  If something does, then this is probably not the
-                        // transaction that the user meant to enter, but the remains of an incomplete one with another
-                        // appended to it, so it must not be signed.
-                        Ok(_) if remaining.len() > 0 => {
-                            reject_transaction(&mut tx, &format!("it is followed by {} extra bytes", remaining.len()));
-                            rejected = true;
-                        },
-
-                        Ok(t) if t.encoded_length() > (MAXIMUM_TRANSACTION_BYTES as usize) => {
-                            reject_transaction(
-                                &mut tx,
-                                &format!(
-                                    "it is {} bytes with all of its signatures; the most that Solana accepts is {}",
-                                    t.encoded_length(),
-                                    MAXIMUM_TRANSACTION_BYTES
-                                )
-                            );
-                            rejected = true;
-                        },
-
-                        // If a completely decoded transaction was found, sign it
-                        Ok(mut decoded_tx) => {
-                            // Signatures already in the transaction cannot be trusted: for example, the transaction
-                            // may have been changed since it was signed.  Remove any that are not valid, so that they
-                            // are either replaced below, or listed as still needed.
-                            let removed = decoded_tx.remove_invalid_signatures();
-
-                            // Show the user what is being signed.  It is signed without asking, so it is up to the user
-                            // to examine it before using the result.
-                            decoded_tx.display(&keys, &removed);
-
-                            eprintln!("\n  IMPORTANT: Verify the transaction contents shown above.  Use the signature");
-                            eprintln!("  or signed transaction below only if the transaction is acceptable to you.");
-
-                            if password.len() > 0 {
-                                println!("\n");
-                                let mut attempts = 0;
-                                loop {
-                                    let prompt = format!(
-                                        "  Enter challenge password ({} attempt{} remaining): ",
-                                        (5 - attempts),
-                                        if attempts == 4 { "" } else { "s" }
-                                    );
-                                    let password_attempt = rpassword::prompt_password(prompt).unwrap_or_else(|e| {
-                                        eprintln!("\n  Password not entered: {}.  Nothing was signed.\n", e);
-                                        std::process::exit(-1);
-                                    });
-
-                                    if password_attempt == password {
-                                        println!("");
-                                        break;
-                                    }
-
-                                    if attempts == 4 {
-                                        eprintln!("\n  Password challenge failed.  Nothing was signed.\n");
-                                        std::process::exit(-1);
-                                    }
-
-                                    attempts += 1;
-                                }
-                            }
-
-                            // For every signature incomplete within the transaction, add that signature if we
-                            // have the key, otherwise, put the bs58 encoded key in here.
-                            let mut unsigned = Vec::<String>::new();
-                            let mut signed_count = 0;
-                            decoded_tx.needed_signatures().for_each(|pubkey| {
-                                let pubkey_string = pubkey.to_string();
-                                match keys.get(&pubkey_string) {
-                                    Some(keypair) => {
-                                        decoded_tx.sign(&pubkey, keypair.sign(&decoded_tx.message)).unwrap_or_else(|e| {
-                                            eprintln!("\nFailed to sign with key {}: {}\n", pubkey_string, e);
-                                            std::process::exit(-1);
-                                        });
-                                        signed_count += 1;
-                                    },
-                                    None => unsigned.push(pubkey_string)
-                                }
-                            });
-
-                            if (signed_count == 0) && (unsigned.len() > 0) {
-                                eprintln!("\n  NOTE: none of the keys provided can sign this transaction.");
-                                if mnemonics_count > 0 {
-                                    eprintln!("  If one of them should, then the seed words or passphrase may have");
-                                    eprintln!("  been mistyped.  To enter them again, restart solsign.");
-                                }
-                            }
-
-                            // Now output
-                            let mut encoded_tx = vec![];
-                            match decoded_tx.encode(&mut encoded_tx) {
-                                Ok(()) => {
-                                    // Now, if the transaction is completely signed, emit the signature
-                                    if unsigned.len() == 0 {
-                                        if let Some(signature) = decoded_tx.signed_read_write_addresses[0].signature {
-                                            println!("\n  Transaction is complete:\n");
-                                            print_base64(&encoded_tx);
-                                            println!(
-                                                "\n  Signature:\n\n   {}",
-                                                bs58::encode(signature).into_string()
-                                            );
-                                        }
-                                    }
-                                    // Else, emit the partially signed tx
-                                    else {
-                                        println!("\n  Pubkeys still needed to sign:");
-                                        unsigned.iter().for_each(|pubkey| println!("\n    {}", pubkey));
-                                        println!("\n  Partially signed transaction:\n");
-                                        print_base64(&encoded_tx);
-                                    }
-                                },
-                                Err(e) => {
-                                    eprintln!("\nERROR: Failed to encode signed transaction: {}\n", e);
-                                    std::process::exit(-1);
-                                }
-                            }
-
-                            break;
-                        },
-
-                        // The input cannot be a transaction, no matter what follows it
-                        Err(Some(e)) => {
-                            reject_transaction(&mut tx, &e);
-                            rejected = true;
-                        },
-
-                        // The only other possibility is Err(None) => incomplete data, so continue reading lines
-                        Err(None) => ()
-                    }
-                },
-
-                // Not valid Base64, or not yet, since a line can end part way through a group of 4 characters.
-                // Continue reading lines; a blank line discards the input.
-                Err(_) => ()
-            }
+            continue;
         }
 
-        // no_prompt stops after the first transaction
+        if batch.transactions.len() == 0 {
+            // With no_prompt, the program ends after it has signed a batch of transactions, so it never did
+            if no_prompt {
+                eprintln!("\nERROR: Input ended without a transaction to sign.  Nothing was signed.\n");
+                std::process::exit(-1);
+            }
+            println!("\n");
+            std::process::exit(if rejected { -1 } else { 0 });
+        }
+
+        batch.sign(&keys, &password, mnemonics_count);
+
+        // no_prompt stops after the first batch
         if no_prompt {
             println!("");
             break;

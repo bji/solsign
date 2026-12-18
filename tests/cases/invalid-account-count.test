@@ -13,14 +13,13 @@ BASE64_OF_INVALID
 --- stdout
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-  Transaction discarded: Too many addresses in instruction 0: expected at most 1190 got 1191.  Nothing was signed.
+  Transaction 1 rejected: Too many addresses in instruction 0: expected at most 1190 got 1191.
+  The rest of it, up to the next blank line, is skipped.
 
-  Press ENTER, then enter the entire transaction again.
 
-
-ERROR: Input ended without a transaction to sign.  Nothing was signed.
+ERROR: The transaction was rejected.  Nothing was signed.
 

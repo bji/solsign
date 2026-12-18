@@ -23,24 +23,28 @@ Usage: solsign [--help]
   will protect the user in case an intruder gains access to the command
   line.
 
-  solsign then enters a loop where it waits to read Base64 encoded
-  transactions from standard input. After each encoded transaction is read
-  in, solsign displays its contents on stderr.  The user should verify them,
-  and use the resulting signature only if the transaction is acceptable.
-  Then, if there was a challenge password set, solsign will require the
-  user to supply that password before proceeding.
-  For any signatures not provided within the transaction, if the key
+  solsign then enters a loop where it waits to read batches of Base64
+  encoded transactions from standard input.  The transactions of a batch
+  may be separated by blank lines, and the batch ends at two blank lines
+  in a row, or at the end of input.  If any transaction of a batch is
+  invalid, then none of the batch is displayed or signed.  After each
+  batch is read in, solsign displays the contents of each of its
+  transactions on stderr.  The user should verify them, and use the
+  resulting signatures only if the transactions are acceptable.  Then, if
+  there was a challenge password set, solsign will require the user to
+  supply that password before proceeding.
+  For any signatures not provided within the transactions, if the key
   required for that signature was provided to solsign, the transaction will
   be signed with that key.
 
-  After all possible signatures are applied, if the transaction is still not
-  completely signed, then the list of pubkeys which must still sign the
-  transaction is printed, along with the Base64 encoded version of the
-  partially signed transaction is printed, ready for further signing.
-
-  If after signing, the transaction is completely signed, then the signature
-  of the transaction is printed.
+  After all possible signatures are applied, the pubkeys which must still
+  sign any transaction that is not completely signed are printed.  Then all
+  of the signed transactions are printed in Base64 encoded format, in order,
+  ready to be submitted, or for further signing of those that are only
+  partially signed.  Then the signature of each transaction that is
+  completely signed is printed, in the same order.
 
   Errors are printed to stderr. The exit status is zero only if no input
-  was rejected or, with --no-prompt, if a transaction was processed.
+  was rejected and, with --no-prompt, a batch of transactions was
+  processed.
 

@@ -1,4 +1,4 @@
-# Transactions from a pipe, but keys and password from the terminal
+# Transactions from a pipe, in two batches, but keys and password from the terminal
 arguments: PAYER.json
 --- transaction TRANSFER
 signers: PAYER
@@ -12,6 +12,7 @@ read only: SYSTEM_PROGRAM
 instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
 --- stdin
 BASE64_OF_TRANSFER
+
 
 BASE64_OF_SECOND_TRANSFER
 --- session
@@ -33,10 +34,10 @@ secret pw
 
   Enter mnemonic seed words of next key, or press ENTER to continue:\x20
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:\x20
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
   Transaction:
@@ -71,7 +72,7 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER
 
    SIGNATURE_OF_TRANSFER_BY_PAYER
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
   Transaction:
@@ -106,7 +107,7 @@ BASE64_OF_SECOND_TRANSFER_SIGNED_BY_PAYER
 
    SIGNATURE_OF_SECOND_TRANSFER_BY_PAYER
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
 

@@ -12,9 +12,11 @@ instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 0
 --- stdout
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 --- stderr
 
-ERROR: Input ended, but the transaction is incomplete.  Nothing was signed.
+  Transaction 1 rejected: input ended, but the transaction is incomplete.
+
+ERROR: The transaction was rejected.  Nothing was signed.
 

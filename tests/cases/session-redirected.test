@@ -24,16 +24,6 @@ wait (5 attempt
 secret pw
 --- status
 0
---- screen
-
-  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
-
-  Enter passphrase seed, or press ENTER for no passphrase:\x20
-
-  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
-  Enter a password to be challenged with before each transaction is signed
-  or press ENTER for no signing challenge password:\x20
-  Enter challenge password (5 attempts remaining):\x20
 --- stderr
 
   Transaction:
@@ -67,7 +57,7 @@ secret pw
     WALLET (from seed words)
 
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
 
@@ -81,7 +71,17 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER
 
    SIGNATURE_OF_TRANSFER_BY_PAYER
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 
 
+--- screen
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+
+  Enter passphrase seed, or press ENTER for no passphrase:\x20
+
+  Enter mnemonic seed words of next key, or press ENTER to continue:\x20
+  Enter a password to be challenged with before transactions are signed
+  or press ENTER for no signing challenge password:\x20
+  Enter challenge password (5 attempts remaining):\x20

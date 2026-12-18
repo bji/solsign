@@ -10,7 +10,7 @@ wait to continue:
 secret 
 wait signing challenge password:
 secret 
-wait encoded transaction:
+wait two blank lines:
 type {BASE64_OF_TRANSFER first 80}
 end
 --- status
@@ -23,12 +23,14 @@ end
 
   Enter mnemonic seed words of next key, or press ENTER to continue:\x20
 
-  Enter a password to be challenged with before each transaction is signed
+  Enter a password to be challenged with before transactions are signed
   or press ENTER for no signing challenge password:\x20
 
-  Enter Base64 encoded transaction:
+  Enter Base64 encoded transactions, then two blank lines:
 
 AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
-ERROR: Input ended, but the transaction is incomplete.  Nothing was signed.
+  Transaction 1 rejected: input ended, but the transaction is incomplete.
+
+ERROR: The transaction was rejected.  Nothing was signed.
 

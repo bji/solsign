@@ -1,4 +1,4 @@
-# With --no-prompt, only the first transaction is signed
+# With --no-prompt, only the first batch of transactions is signed
 arguments: --no-prompt PAYER.json
 --- transaction TRANSFER
 signers: PAYER
@@ -12,23 +12,11 @@ read only: SYSTEM_PROGRAM
 instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
 --- stdin
 BASE64_OF_TRANSFER
+
+
 BASE64_OF_SECOND_TRANSFER
 --- status
 0
---- stdout
-
-
-  Enter Base64 encoded transaction:
-
-
-  Transaction is complete:
-
-BASE64_OF_TRANSFER_SIGNED_BY_PAYER
-
-  Signature:
-
-   SIGNATURE_OF_TRANSFER_BY_PAYER
-
 --- stderr
 
   Transaction:
@@ -50,3 +38,17 @@ BASE64_OF_TRANSFER_SIGNED_BY_PAYER
 
   IMPORTANT: Verify the transaction contents shown above.  Use the signature
   or signed transaction below only if the transaction is acceptable to you.
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+
+  Transaction is complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+  Signature:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+
