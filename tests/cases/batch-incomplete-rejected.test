@@ -1,0 +1,29 @@
+# An incomplete transaction in a batch is rejected at the blank line after it, so nothing is signed
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- stdin
+{BASE64_OF_TRANSFER first 100}
+
+BASE64_OF_SECOND_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+--- stderr
+  Transaction 1 rejected: the transaction is incomplete.
+
+
+ERROR: Transaction 1 of 2 was rejected.  Nothing was signed, not even the others.
+

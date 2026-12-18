@@ -1,0 +1,48 @@
+# When a transaction split over several lines is rejected part way through, its remaining lines, up to the next blank
+# line, are skipped, and are not reported as another transaction.  That includes any transaction that follows it
+# without a blank line between.  Nothing is signed.
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- bytes BAD_VERSION
+01 {00 *64}                              # One signature, not provided
+81                                      # Version 1, which is rejected as soon as it is read
+01 00 01                                # 1 signer, 0 read only signers, 1 read only
+03 PAYER DESTINATION SYSTEM_PROGRAM
+RECENT_BLOCKHASH
+01 02 02 00 01 0c 02 00 00 00 40 42 0f 00 00 00 00 00
+--- stdin
+{BASE64_OF_BAD_VERSION wrap 64}
+
+BASE64_OF_TRANSFER
+{BASE64_OF_BAD_VERSION wrap 64}
+BASE64_OF_SECOND_TRANSFER
+
+BASE64_OF_SECOND_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+--- stderr
+
+  Transaction 1 rejected: Version 1 transactions are not supported, only legacy and version 0 transactions.
+  The rest of it, up to the next blank line, is skipped.
+
+
+  Transaction 3 rejected: Version 1 transactions are not supported, only legacy and version 0 transactions.
+  The rest of it, up to the next blank line, is skipped.
+
+
+ERROR: Transactions 1 and 3 of 4 were rejected.  Nothing was signed, not even the others.
+

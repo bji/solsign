@@ -1,0 +1,35 @@
+# If any transaction of a batch is rejected, then none of the batch is displayed or signed
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- bytes EXTRA
+TRANSFER 01 02 03
+--- stdin
+BASE64_OF_TRANSFER
+
+BASE64_OF_EXTRA
+
+BASE64_OF_SECOND_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+--- stderr
+
+  Transaction 2 rejected: it is followed by 3 extra bytes.
+  The rest of it, up to the next blank line, is skipped.
+
+
+ERROR: Transaction 2 of 3 was rejected.  Nothing was signed, not even the others.
+

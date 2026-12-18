@@ -1,0 +1,32 @@
+# Transactions run together on one line, the first of which ends part way through a group of 4 characters, without
+# padding.  This cannot be told apart from one encoding of the first transaction followed by more bytes, so it is
+# rejected.
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- stdin
+{BASE64_OF_TRANSFER first 287}\c
+BASE64_OF_SECOND_TRANSFER
+--- status
+255
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+--- stderr
+
+  Transaction 1 rejected: it is followed by 215 extra bytes.
+  The rest of it, up to the next blank line, is skipped.
+
+
+ERROR: The transaction was rejected.  Nothing was signed.
+

@@ -1,0 +1,93 @@
+# Transactions run together on one line.  The Base64 of each ends with padding, which shows where the next begins.
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER\c
+BASE64_OF_SECOND_TRANSFER\c
+BASE64_OF_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+
+  Transactions are complete:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+BASE64_OF_SECOND_TRANSFER_SIGNED_BY_PAYER
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+  Signatures:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+   SIGNATURE_OF_SECOND_TRANSFER_BY_PAYER
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+
+--- stderr
+
+  Transaction 1 of 3:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 40 42 0f 00 00 00 00 00
+
+  Transaction 2 of 3:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 80 84 1e 00 00 00 00 00
+
+  Transaction 3 of 3:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 40 42 0f 00 00 00 00 00
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signatures
+  or signed transactions below only if the transactions are acceptable to you.

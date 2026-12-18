@@ -1,0 +1,160 @@
+# A batch of which only some transactions can be completed
+arguments: --no-prompt PAYER.json
+--- transaction TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 40 42 0f 00 00 00 00 00
+--- transaction SECOND_TRANSFER
+signers: PAYER
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 80 84 1e 00 00 00 00 00
+--- transaction SHARED_TRANSFER
+signers: PAYER, SECOND, THIRD
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (PAYER, DESTINATION) 02 00 00 00 07 00 00 00 00 00 00 00
+instruction: SYSTEM_PROGRAM (SECOND, DESTINATION) 02 00 00 00 08 00 00 00 00 00 00 00
+instruction: SYSTEM_PROGRAM (THIRD, DESTINATION) 02 00 00 00 09 00 00 00 00 00 00 00
+--- transaction OTHER_PAYER_TRANSFER
+signers: SECOND
+writable: DESTINATION
+read only: SYSTEM_PROGRAM
+instruction: SYSTEM_PROGRAM (SECOND, DESTINATION) 02 00 00 00 0a 00 00 00 00 00 00 00
+--- stdin
+BASE64_OF_TRANSFER
+
+BASE64_OF_SHARED_TRANSFER
+
+BASE64_OF_OTHER_PAYER_TRANSFER
+
+BASE64_OF_SECOND_TRANSFER
+--- status
+0
+--- stdout
+
+
+  Enter Base64 encoded transactions, then two blank lines:
+
+
+  Pubkeys still needed to sign:
+
+    Transaction 2:
+
+      SECOND
+      THIRD
+
+    Transaction 3:
+
+      SECOND
+
+  Signed transactions, with transactions 2 and 3 only partially signed:
+
+BASE64_OF_TRANSFER_SIGNED_BY_PAYER
+
+BASE64_OF_SHARED_TRANSFER_SIGNED_BY_PAYER
+
+BASE64_OF_OTHER_PAYER_TRANSFER_UNSIGNED
+
+BASE64_OF_SECOND_TRANSFER_SIGNED_BY_PAYER
+
+  Signatures:
+
+   SIGNATURE_OF_TRANSFER_BY_PAYER
+   None, transaction 2 is only partially signed
+   None, transaction 3 is only partially signed
+   SIGNATURE_OF_SECOND_TRANSFER_BY_PAYER
+
+--- stderr
+
+  Transaction 1 of 4:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 40 42 0f 00 00 00 00 00
+
+  Transaction 2 of 4:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+      SECOND (key not available)
+      THIRD (key not available)
+
+    Instruction 1 of 3:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 07 00 00 00 00 00 00 00
+
+    Instruction 2 of 3:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. SECOND (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 08 00 00 00 00 00 00 00
+
+    Instruction 3 of 3:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. THIRD (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 09 00 00 00 00 00 00 00
+
+  Transaction 3 of 4:
+
+    Version:          Legacy
+    Fee payer:        SECOND
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      SECOND (key not available)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. SECOND (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 0a 00 00 00 00 00 00 00
+
+  Transaction 4 of 4:
+
+    Version:          Legacy
+    Fee payer:        PAYER
+    Recent blockhash: RECENT_BLOCKHASH
+
+    Signers:
+      PAYER (to be signed now)
+
+    Instruction 1 of 1:
+      Program: SYSTEM_PROGRAM
+      Accounts: 2
+        1. PAYER (writable, signer)
+        2. DESTINATION (writable)
+      Data: 12 bytes
+        02 00 00 00 80 84 1e 00 00 00 00 00
+
+  IMPORTANT: Verify the transaction contents shown above.  Use the signatures
+  or signed transactions below only if the transactions are acceptable to you.
+
+  NOTE: none of the keys provided can sign transaction 3.
